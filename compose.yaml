@@ -1,0 +1,84 @@
+# Development stack for ResolveDesk.
+# Copy .env.example to .env first; docker compose reads it automatically.
+
+name: resolvedesk
+
+services:
+  web:
+    image: mcr.microsoft.com/dotnet/sdk:11.0
+    init: true
+    user: "${HOST_UID:?Set HOST_UID in .env (see .env.example)}:${HOST_GID:?Set HOST_GID in .env (see .env.example)}"
+    working_dir: /src
+    volumes:
+      - .:/src
+    environment:
+      HOME: /tmp
+      NUGET_PACKAGES: /src/artifacts/nuget
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__Redis: redis:6379
+      # On Docker Desktop (Mac/Windows) uncomment this if file changes are not detected:
+      # DOTNET_USE_POLLING_FILE_WATCHER: "1"
+    command: dotnet watch --project src/ResolveDesk.Web --no-launch-profile --non-interactive
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  db:
+    image: postgres:19
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  tests:
+    image: mcr.microsoft.com/dotnet/sdk:11.0
+    profiles: ["test"]
+    init: true
+    user: "${HOST_UID:?Set HOST_UID in .env (see .env.example)}:${HOST_GID:?Set HOST_GID in .env (see .env.example)}"
+    working_dir: /src
+    volumes:
+      - .:/src
+    environment:
+      HOME: /tmp
+      NUGET_PACKAGES: /src/artifacts/nuget
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      ConnectionStrings__Redis: redis:6379
+    command: dotnet test ResolveDesk.slnx
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  db-data:
+  redis-data:
