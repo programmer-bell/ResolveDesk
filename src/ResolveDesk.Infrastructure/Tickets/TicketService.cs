@@ -53,4 +53,91 @@ public sealed class TicketService(
 
         return CreateTicketResult.Success(ticket.Id, ticket.Number);
     }
+
+    public async Task<TicketListResult> ListTicketsAsync(
+        TicketViewer viewer,
+        TicketQuery request,
+        CancellationToken cancellationToken)
+    {
+        var page = request.Page < 1 ? 1 : request.Page;
+        var pageSize = Math.Clamp(request.PageSize, 1, TicketQuery.MaxPageSize);
+
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var tickets = context.Tickets.AsNoTracking();
+        if (!viewer.CanSeeAllTickets)
+        {
+            tickets = tickets.Where(ticket => ticket.CustomerId == viewer.UserId);
+        }
+
+        var totalCount = await tickets.CountAsync(cancellationToken);
+
+        var items = await (
+                from ticket in tickets
+                join category in context.Categories.AsNoTracking() on ticket.CategoryId equals category.Id
+                join customer in context.Users.AsNoTracking() on ticket.CustomerId equals customer.Id
+                join assignee in context.Users.AsNoTracking()
+                    on ticket.AssigneeId equals (Guid?)assignee.Id into assignees
+                from assignee in assignees.DefaultIfEmpty()
+                orderby ticket.CreatedAt descending, ticket.Number descending
+                select new TicketSummary(
+                    ticket.Id,
+                    ticket.Number,
+                    ticket.Title,
+                    ticket.Status,
+                    ticket.Priority,
+                    category.Name,
+                    customer.DisplayName,
+                    assignee == null ? null : assignee.DisplayName,
+                    ticket.CreatedAt))
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return new TicketListResult(items, page, pageSize, totalCount);
+    }
+
+    public async Task<TicketDetails?> GetTicketAsync(
+        Guid ticketId,
+        TicketViewer viewer,
+        CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var ticket = context.Tickets.AsNoTracking().Where(candidate => candidate.Id == ticketId);
+        if (!viewer.CanSeeAllTickets)
+        {
+            // A customer asking for someone else's ticket gets "not found", not "forbidden".
+            ticket = ticket.Where(candidate => candidate.CustomerId == viewer.UserId);
+        }
+
+        return await (
+                from candidate in ticket
+                join category in context.Categories.AsNoTracking() on candidate.CategoryId equals category.Id
+                join customer in context.Users.AsNoTracking() on candidate.CustomerId equals customer.Id
+                join assignee in context.Users.AsNoTracking()
+                    on candidate.AssigneeId equals (Guid?)assignee.Id into assignees
+                from assignee in assignees.DefaultIfEmpty()
+                select new TicketDetails(
+                    candidate.Id,
+                    candidate.Number,
+                    candidate.Title,
+                    candidate.Description,
+                    candidate.Status,
+                    candidate.Priority,
+                    candidate.CategoryId,
+                    category.Name,
+                    candidate.CustomerId,
+                    customer.DisplayName,
+                    candidate.AssigneeId,
+                    assignee == null ? null : assignee.DisplayName,
+                    candidate.CreatedAt,
+                    candidate.UpdatedAt,
+                    candidate.FirstResponseDueAt,
+                    candidate.ResolutionDueAt,
+                    candidate.FirstRespondedAt,
+                    candidate.ResolvedAt,
+                    candidate.ClosedAt))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
 }

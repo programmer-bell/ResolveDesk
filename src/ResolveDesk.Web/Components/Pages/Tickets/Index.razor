@@ -1,0 +1,105 @@
+@page "/tickets"
+@using Microsoft.AspNetCore.Components.Authorization
+
+@attribute [Authorize]
+
+@inject ITicketService TicketService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Tickets</PageTitle>
+
+<h1>Tickets</h1>
+
+<AuthorizeView Roles="@RoleNames.Customer" Context="customerContext">
+    <p>
+        <a href="/tickets/new">Create a ticket</a>
+    </p>
+</AuthorizeView>
+
+@if (result is not null)
+{
+    @if (result.Items.Count == 0)
+    {
+        <p>No tickets found.</p>
+    }
+    else
+    {
+        <p>@result.TotalCount ticket(s)</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Title</th>
+                    <th>Status</th>
+                    <th>Priority</th>
+                    <th>Category</th>
+                    <th>Customer</th>
+                    <th>Assignee</th>
+                    <th>Created</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var ticket in result.Items)
+                {
+                    <tr>
+                        <td>RD-@ticket.Number</td>
+                        <td><a href="@($"/tickets/{ticket.Id}")">@ticket.Title</a></td>
+                        <td>@ticket.Status</td>
+                        <td>@ticket.Priority</td>
+                        <td>@ticket.CategoryName</td>
+                        <td>@ticket.CustomerDisplayName</td>
+                        <td>@(ticket.AssigneeDisplayName ?? "Unassigned")</td>
+                        <td>@ticket.CreatedAt.ToString("u")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        @if (result.TotalPages > 1)
+        {
+            <nav>
+                @if (result.Page > 1)
+                {
+                    <a href="@PageUrl(result.Page - 1)">Previous</a>
+                }
+                <span>Page @result.Page of @result.TotalPages</span>
+                @if (result.Page < result.TotalPages)
+                {
+                    <a href="@PageUrl(result.Page + 1)">Next</a>
+                }
+            </nav>
+        }
+    }
+}
+
+@code {
+    private TicketListResult? result;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private int Page { get; set; } = 1;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var authenticationState = await AuthenticationStateTask;
+        if (authenticationState.User.GetUserId() is not { } userId)
+        {
+            return;
+        }
+
+        var canSeeAll = authenticationState.User.IsInRole(RoleNames.Agent)
+            || authenticationState.User.IsInRole(RoleNames.Admin);
+        result = await TicketService.ListTicketsAsync(
+            new TicketViewer(userId, canSeeAll),
+            new TicketQuery(Page: Page),
+            CancellationToken.None);
+    }
+
+    private string PageUrl(int page) =>
+        NavigationManager.GetUriWithQueryParameters(
+            "/tickets",
+            new Dictionary<string, object?> { ["page"] = page });
+}

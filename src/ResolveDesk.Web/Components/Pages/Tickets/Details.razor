@@ -1,0 +1,77 @@
+@page "/tickets/{Id:guid}"
+@using Microsoft.AspNetCore.Components.Authorization
+
+@attribute [Authorize]
+
+@inject ITicketService TicketService
+
+<PageTitle>Ticket details</PageTitle>
+
+@if (ticket is null)
+{
+    <h1>Ticket not found</h1>
+    <p role="alert">This ticket does not exist or you are not allowed to see it.</p>
+}
+else
+{
+    <h1>RD-@ticket.Number: @ticket.Title</h1>
+
+    <dl>
+        <dt>Status</dt>
+        <dd>@ticket.Status</dd>
+
+        <dt>Priority</dt>
+        <dd>@ticket.Priority</dd>
+
+        <dt>Category</dt>
+        <dd>@ticket.CategoryName</dd>
+
+        <dt>Customer</dt>
+        <dd>@ticket.CustomerDisplayName</dd>
+
+        <dt>Assignee</dt>
+        <dd>@(ticket.AssigneeDisplayName ?? "Unassigned")</dd>
+
+        <dt>Created</dt>
+        <dd>@ticket.CreatedAt.ToString("u")</dd>
+
+        <dt>First response due</dt>
+        <dd>@ticket.FirstResponseDueAt.ToString("u")</dd>
+
+        <dt>Resolution due</dt>
+        <dd>@ticket.ResolutionDueAt.ToString("u")</dd>
+    </dl>
+
+    <h2>Description</h2>
+    <p>@ticket.Description</p>
+}
+
+<p>
+    <a href="/tickets">Back to tickets</a>
+</p>
+
+@code {
+    private TicketDetails? ticket;
+
+    [Parameter]
+    public Guid Id { get; set; }
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var authenticationState = await AuthenticationStateTask;
+        if (authenticationState.User.GetUserId() is not { } userId)
+        {
+            return;
+        }
+
+        var canSeeAll = authenticationState.User.IsInRole(RoleNames.Agent)
+            || authenticationState.User.IsInRole(RoleNames.Admin);
+        ticket = await TicketService.GetTicketAsync(
+            Id,
+            new TicketViewer(userId, canSeeAll),
+            CancellationToken.None);
+    }
+}

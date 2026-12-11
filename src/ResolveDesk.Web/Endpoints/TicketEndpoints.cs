@@ -25,8 +25,55 @@ public static class TicketEndpoints
                 policy.RequireRole(RoleNames.Customer);
             });
 
+        group.MapGet("", ListTickets);
+        group.MapGet("/{id:guid}", GetTicket);
+
         return endpoints;
     }
+
+    private static async Task<IResult> ListTickets(
+        [AsParameters] TicketListRequest request,
+        ClaimsPrincipal user,
+        ITicketService ticketService,
+        CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var result = await ticketService.ListTicketsAsync(
+            CreateViewer(user, userId),
+            new TicketQuery(
+                request.Search,
+                request.Status,
+                request.Priority,
+                request.CategoryId,
+                request.AssigneeId,
+                request.Page ?? 1,
+                request.PageSize ?? TicketQuery.DefaultPageSize),
+            cancellationToken);
+
+        return TypedResults.Ok(result);
+    }
+
+    private static async Task<IResult> GetTicket(
+        Guid id,
+        ClaimsPrincipal user,
+        ITicketService ticketService,
+        CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var ticket = await ticketService.GetTicketAsync(id, CreateViewer(user, userId), cancellationToken);
+        return ticket is null ? TypedResults.NotFound() : TypedResults.Ok(ticket);
+    }
+
+    private static TicketViewer CreateViewer(ClaimsPrincipal user, Guid userId) =>
+        new(userId, user.IsInRole(RoleNames.Agent) || user.IsInRole(RoleNames.Admin));
 
     private static async Task<IResult> CreateTicket(
         CreateTicketRequest request,
@@ -64,4 +111,13 @@ public static class TicketEndpoints
         string Title,
         TicketStatus Status,
         Priority Priority);
+
+    public sealed record TicketListRequest(
+        string? Search,
+        TicketStatus? Status,
+        Priority? Priority,
+        Guid? CategoryId,
+        Guid? AssigneeId,
+        int? Page,
+        int? PageSize);
 }
