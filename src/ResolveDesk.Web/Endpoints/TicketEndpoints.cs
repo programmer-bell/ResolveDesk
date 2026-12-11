@@ -32,7 +32,13 @@ public static class TicketEndpoints
     }
 
     private static async Task<IResult> ListTickets(
-        [AsParameters] TicketListRequest request,
+        string? search,
+        TicketStatus? status,
+        Priority? priority,
+        Guid? category,
+        Guid? assignee,
+        int? page,
+        int? pageSize,
         ClaimsPrincipal user,
         ITicketService ticketService,
         CancellationToken cancellationToken)
@@ -45,13 +51,13 @@ public static class TicketEndpoints
         var result = await ticketService.ListTicketsAsync(
             CreateViewer(user, userId),
             new TicketQuery(
-                request.Search,
-                request.Status,
-                request.Priority,
-                request.CategoryId,
-                request.AssigneeId,
-                request.Page ?? 1,
-                request.PageSize ?? TicketQuery.DefaultPageSize),
+                search,
+                status,
+                priority,
+                category,
+                assignee,
+                page ?? 1,
+                pageSize ?? TicketQuery.DefaultPageSize),
             cancellationToken);
 
         return TypedResults.Ok(result);
@@ -111,13 +117,4 @@ public static class TicketEndpoints
         string Title,
         TicketStatus Status,
         Priority Priority);
-
-    public sealed record TicketListRequest(
-        string? Search,
-        TicketStatus? Status,
-        Priority? Priority,
-        Guid? CategoryId,
-        Guid? AssigneeId,
-        int? Page,
-        int? PageSize);
 }

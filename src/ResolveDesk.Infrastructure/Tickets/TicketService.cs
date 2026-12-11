@@ -70,6 +70,34 @@ public sealed class TicketService(
             tickets = tickets.Where(ticket => ticket.CustomerId == viewer.UserId);
         }
 
+        if (!string.IsNullOrWhiteSpace(request.Search))
+        {
+            var pattern = $"%{request.Search.Trim()}%";
+            tickets = tickets.Where(ticket =>
+                EF.Functions.ILike(ticket.Title, pattern)
+                || EF.Functions.ILike(ticket.Description, pattern));
+        }
+
+        if (request.Status is { } status)
+        {
+            tickets = tickets.Where(ticket => ticket.Status == status);
+        }
+
+        if (request.Priority is { } priority)
+        {
+            tickets = tickets.Where(ticket => ticket.Priority == priority);
+        }
+
+        if (request.CategoryId is { } categoryId)
+        {
+            tickets = tickets.Where(ticket => ticket.CategoryId == categoryId);
+        }
+
+        if (request.AssigneeId is { } assigneeId)
+        {
+            tickets = tickets.Where(ticket => ticket.AssigneeId == assigneeId);
+        }
+
         var totalCount = await tickets.CountAsync(cancellationToken);
 
         var items = await (
