@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ResolveDesk.Application/ResolveDesk.Application.csproj" />
+    <Project Path="src/ResolveDesk.Domain/ResolveDesk.Domain.csproj" />
+    <Project Path="src/ResolveDesk.Infrastructure/ResolveDesk.Infrastructure.csproj" />
+    <Project Path="src/ResolveDesk.Web/ResolveDesk.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ResolveDesk.IntegrationTests/ResolveDesk.IntegrationTests.csproj" />
+    <Project Path="tests/ResolveDesk.UnitTests/ResolveDesk.UnitTests.csproj" />
+  </Folder>
+</Solution>
