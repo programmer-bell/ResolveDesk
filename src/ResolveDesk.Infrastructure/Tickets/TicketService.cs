@@ -271,6 +271,149 @@ public sealed class TicketService(
         return await SaveAsync(context, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<TicketCommentDto>?> GetCommentsAsync(
+        Guid ticketId,
+        TicketViewer viewer,
+        CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var ticket = await context.Tickets.AsNoTracking()
+            .SingleOrDefaultAsync(candidate => candidate.Id == ticketId, cancellationToken);
+        if (ticket is null || (!viewer.CanSeeAllTickets && ticket.CustomerId != viewer.UserId))
+        {
+            return null;
+        }
+
+        var comments = context.TicketComments.AsNoTracking()
+            .Where(comment => comment.TicketId == ticketId);
+        if (!viewer.CanSeeAllTickets)
+        {
+            // Customers can never see internal notes.
+            comments = comments.Where(comment => !comment.IsInternal);
+        }
+
+        return await (
+                from comment in comments
+                join author in context.Users.AsNoTracking() on comment.AuthorId equals author.Id
+                orderby comment.CreatedAt
+                select new TicketCommentDto(
+                    comment.Id,
+                    comment.AuthorId,
+                    author.DisplayName,
+                    comment.IsInternal,
+                    comment.Body,
+                    comment.CreatedAt))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<TicketActionResult> AddPublicCommentAsync(
+        Guid ticketId,
+        TicketActor actor,
+        string? body,
+        CancellationToken cancellationToken)
+    {
+        var trimmedBody = body?.Trim() ?? string.Empty;
+        if (trimmedBody.Length is < 1 or > 5000)
+        {
+            return TicketActionResult.Failure(
+                TicketActionStatus.ValidationFailed,
+                "A comment must be 1 to 5000 characters long.");
+        }
+
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var ticket = await context.Tickets.SingleOrDefaultAsync(
+            candidate => candidate.Id == ticketId, cancellationToken);
+        if (ticket is null)
+        {
+            return TicketActionResult.Failure(TicketActionStatus.NotFound, "The ticket was not found.");
+        }
+
+        var isCustomerReply = ticket.CustomerId == actor.UserId;
+        if (!isCustomerReply && !actor.IsStaff)
+        {
+            return TicketActionResult.Failure(TicketActionStatus.NotFound, "The ticket was not found.");
+        }
+
+        var now = timeProvider.GetUtcNow();
+        context.TicketComments.Add(new TicketComment
+        {
+            Id = Guid.CreateVersion7(),
+            TicketId = ticket.Id,
+            AuthorId = actor.UserId,
+            Body = trimmedBody,
+            IsInternal = false,
+            CreatedAt = now
+        });
+
+        if (actor.IsStaff && ticket.FirstRespondedAt is null)
+        {
+            ticket.FirstRespondedAt = now;
+        }
+
+        if (isCustomerReply && ticket.Status == TicketStatus.WaitingOnCustomer)
+        {
+            var oldStatus = ticket.Status;
+            ticket.Status = TicketStatus.InProgress;
+            ticket.UpdatedAt = now;
+            if (ticket.PausedAt is { } pausedAt)
+            {
+                ticket.PausedSeconds += (long)(now - pausedAt).TotalSeconds;
+                ticket.PausedAt = null;
+            }
+
+            context.TicketEvents.Add(NewEvent(
+                ticket.Id,
+                actor.UserId,
+                TicketEventType.StatusChanged,
+                oldStatus.ToString(),
+                nameof(TicketStatus.InProgress),
+                now));
+        }
+
+        return await SaveAsync(context, cancellationToken);
+    }
+
+    public async Task<TicketActionResult> AddInternalNoteAsync(
+        Guid ticketId,
+        TicketActor actor,
+        string? body,
+        CancellationToken cancellationToken)
+    {
+        if (!actor.IsStaff)
+        {
+            return TicketActionResult.Failure(
+                TicketActionStatus.Forbidden,
+                "Only agents and admins can add internal notes.");
+        }
+
+        var trimmedBody = body?.Trim() ?? string.Empty;
+        if (trimmedBody.Length is < 1 or > 5000)
+        {
+            return TicketActionResult.Failure(
+                TicketActionStatus.ValidationFailed,
+                "An internal note must be 1 to 5000 characters long.");
+        }
+
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        if (!await context.Tickets.AnyAsync(candidate => candidate.Id == ticketId, cancellationToken))
+        {
+            return TicketActionResult.Failure(TicketActionStatus.NotFound, "The ticket was not found.");
+        }
+
+        context.TicketComments.Add(new TicketComment
+        {
+            Id = Guid.CreateVersion7(),
+            TicketId = ticketId,
+            AuthorId = actor.UserId,
+            Body = trimmedBody,
+            IsInternal = true,
+            CreatedAt = timeProvider.GetUtcNow()
+        });
+
+        return await SaveAsync(context, cancellationToken);
+    }
+
     public async Task ReleaseAssigneeAsync(
         Guid agentId,
         Guid? actorId,
@@ -341,8 +484,10 @@ public sealed class TicketService(
         };
 
         var now = timeProvider.GetUtcNow();
+        var hasPublicComment = transition == TicketTransition.Resolve
+            && await HasPublicStaffCommentAsync(context, ticket.Id, cancellationToken);
         if (transition is null
-            || !TicketWorkflow.IsAllowed(ticket, transition.Value, actor, now, hasPublicComment: false))
+            || !TicketWorkflow.IsAllowed(ticket, transition.Value, actor, now, hasPublicComment))
         {
             return TicketActionResult.Failure(
                 TicketActionStatus.InvalidTransition,
@@ -412,6 +557,25 @@ public sealed class TicketService(
                 ticketEvent.NewValue,
                 ticketEvent.CreatedAt))
             .ToListAsync(cancellationToken);
+    }
+
+    private static async Task<bool> HasPublicStaffCommentAsync(
+        ResolveDeskDbContext context,
+        Guid ticketId,
+        CancellationToken cancellationToken)
+    {
+        var agent = RoleNames.Agent.ToUpperInvariant();
+        var admin = RoleNames.Admin.ToUpperInvariant();
+
+        return await (
+                from comment in context.TicketComments
+                join userRole in context.UserRoles on comment.AuthorId equals userRole.UserId
+                join role in context.Roles on userRole.RoleId equals role.Id
+                where comment.TicketId == ticketId
+                    && !comment.IsInternal
+                    && (role.NormalizedName == agent || role.NormalizedName == admin)
+                select comment.Id)
+            .AnyAsync(cancellationToken);
     }
 
     private static TicketEvent NewEvent(

@@ -16,7 +16,7 @@ partial class ResolveDeskDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211155759_AddTicketEvents";
+    public override string LastMigrationId => "20261211162832_AddTicketComments";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -400,6 +400,44 @@ partial class ResolveDeskDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("ResolveDesk.Domain.Tickets.TicketComment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid>("AuthorId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("author_id");
+
+                b.Property<string>("Body")
+                    .IsRequired()
+                    .HasMaxLength(5000)
+                    .HasColumnType("character varying(5000)")
+                    .HasColumnName("body");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<bool>("IsInternal")
+                    .HasColumnType("boolean")
+                    .HasColumnName("is_internal");
+
+                b.Property<Guid>("TicketId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("ticket_id");
+
+                b.HasKey("Id");
+
+                b.HasIndex("AuthorId");
+
+                b.HasIndex("TicketId", "CreatedAt")
+                    .HasDatabaseName("ix_ticket_comments_ticket_id_created_at");
+
+                b.ToTable("ticket_comments");
+            });
+
         modelBuilder.Entity("ResolveDesk.Domain.Tickets.TicketEvent", b =>
             {
                 b.Property<Guid>("Id")
@@ -588,6 +626,21 @@ partial class ResolveDeskDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("ResolveDesk.Infrastructure.Identity.ApplicationUser", null)
                     .WithMany()
                     .HasForeignKey("CustomerId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ResolveDesk.Domain.Tickets.TicketComment", b =>
+            {
+                b.HasOne("ResolveDesk.Infrastructure.Identity.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AuthorId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ResolveDesk.Domain.Tickets.Ticket", null)
+                    .WithMany()
+                    .HasForeignKey("TicketId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
