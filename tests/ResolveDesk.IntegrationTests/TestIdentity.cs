@@ -39,6 +39,8 @@ internal static class TestIdentity
     public static async Task CreateUserAsync(
         WebApplicationFactory<Program> factory, string email, bool isActive = true, params string[] roles)
     {
+        await TestDatabase.EnsureMigratedAsync(factory);
+
         if (roles.Length > 0)
         {
             await EnsureRolesAsync(factory);
@@ -66,6 +68,18 @@ internal static class TestIdentity
             var roleResult = await userManager.AddToRoleAsync(user, role);
             Assert.True(roleResult.Succeeded, string.Join(", ", roleResult.Errors.Select(error => error.Description)));
         }
+    }
+
+    public static async Task<Guid> CreateUserAndGetIdAsync(
+        WebApplicationFactory<Program> factory, string email, bool isActive = true, params string[] roles)
+    {
+        await CreateUserAsync(factory, email, isActive, roles);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await userManager.FindByEmailAsync(email);
+        Assert.NotNull(user);
+        return user.Id;
     }
 
     public static async Task DeleteUserAsync(WebApplicationFactory<Program> factory, string email)

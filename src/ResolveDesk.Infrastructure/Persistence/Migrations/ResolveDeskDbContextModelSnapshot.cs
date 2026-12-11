@@ -16,7 +16,7 @@ partial class ResolveDeskDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211075447_AddIdentity";
+    public override string LastMigrationId => "20261211152212_AddTickets";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -26,6 +26,9 @@ partial class ResolveDeskDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
         NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
+
+        modelBuilder.HasSequence("ticket_number_seq")
+            .StartsAt(1001L);
 
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
             {
@@ -272,6 +275,125 @@ partial class ResolveDeskDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("ResolveDesk.Domain.Tickets.Ticket", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid")
+                    .HasColumnName("id");
+
+                b.Property<Guid?>("AssigneeId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("assignee_id");
+
+                b.Property<Guid>("CategoryId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("category_id");
+
+                b.Property<DateTimeOffset?>("ClosedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("closed_at");
+
+                b.Property<DateTimeOffset>("CreatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("created_at");
+
+                b.Property<Guid>("CustomerId")
+                    .HasColumnType("uuid")
+                    .HasColumnName("customer_id");
+
+                b.Property<string>("Description")
+                    .IsRequired()
+                    .HasMaxLength(5000)
+                    .HasColumnType("character varying(5000)")
+                    .HasColumnName("description");
+
+                b.Property<DateTimeOffset?>("FirstRespondedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("first_responded_at");
+
+                b.Property<DateTimeOffset>("FirstResponseDueAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("first_response_due_at");
+
+                b.Property<long>("Number")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasColumnName("number")
+                    .HasDefaultValueSql("nextval('ticket_number_seq')");
+
+                b.Property<DateTimeOffset?>("PausedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("paused_at");
+
+                b.Property<long>("PausedSeconds")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("bigint")
+                    .HasDefaultValue(0L)
+                    .HasColumnName("paused_seconds");
+
+                b.Property<short>("Priority")
+                    .HasColumnType("smallint")
+                    .HasColumnName("priority");
+
+                b.Property<DateTimeOffset?>("ResolutionBreachedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("resolution_breached_at");
+
+                b.Property<DateTimeOffset>("ResolutionDueAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("resolution_due_at");
+
+                b.Property<DateTimeOffset?>("ResolvedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("resolved_at");
+
+                b.Property<DateTimeOffset?>("ResponseBreachedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("response_breached_at");
+
+                b.Property<short>("Status")
+                    .HasColumnType("smallint")
+                    .HasColumnName("status");
+
+                b.Property<string>("Title")
+                    .IsRequired()
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)")
+                    .HasColumnName("title");
+
+                b.Property<DateTimeOffset>("UpdatedAt")
+                    .HasColumnType("timestamp with time zone")
+                    .HasColumnName("updated_at");
+
+                b.HasKey("Id");
+
+                b.HasIndex("CategoryId");
+
+                b.HasIndex("Number")
+                    .IsUnique();
+
+                b.HasIndex("ResolutionDueAt")
+                    .HasDatabaseName("ix_tickets_resolution_due_at_open")
+                    .HasFilter("resolution_breached_at IS NULL");
+
+                b.HasIndex("AssigneeId", "Status")
+                    .HasDatabaseName("ix_tickets_assignee_id_status");
+
+                b.HasIndex("CustomerId", "CreatedAt")
+                    .IsDescending(false, true)
+                    .HasDatabaseName("ix_tickets_customer_id_created_at");
+
+                b.HasIndex("Status", "Priority", "CreatedAt")
+                    .HasDatabaseName("ix_tickets_status_priority_created_at");
+
+                b.ToTable("tickets", t =>
+                    {
+                        t.HasCheckConstraint("ck_tickets_active_status_has_assignee", "status = 0 OR status = 5 OR (status IN (1, 2, 3, 4) AND assignee_id IS NOT NULL)");
+
+                        t.HasCheckConstraint("ck_tickets_new_has_no_assignee", "NOT (status = 0 AND assignee_id IS NOT NULL)");
+                    });
+            });
+
         modelBuilder.Entity("ResolveDesk.Infrastructure.Identity.ApplicationUser", b =>
             {
                 b.Property<Guid>("Id")
@@ -399,6 +521,26 @@ partial class ResolveDeskDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("ResolveDesk.Domain.Tickets.Ticket", b =>
+            {
+                b.HasOne("ResolveDesk.Infrastructure.Identity.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("AssigneeId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("ResolveDesk.Domain.Categories.Category", null)
+                    .WithMany()
+                    .HasForeignKey("CategoryId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("ResolveDesk.Infrastructure.Identity.ApplicationUser", null)
+                    .WithMany()
+                    .HasForeignKey("CustomerId")
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
 #pragma warning restore 612, 618

@@ -1,0 +1,167 @@
+@page "/admin/categories"
+@using System.ComponentModel.DataAnnotations
+@using ResolveDesk.Application.Categories
+
+@attribute [Authorize(Roles = RoleNames.Admin)]
+
+@inject ICategoryManagement CategoryManagement
+@inject NavigationManager NavigationManager
+
+<PageTitle>Manage categories</PageTitle>
+
+<h1>Manage categories</h1>
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Status</th>
+            <th>Created</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var category in categories)
+        {
+            <tr>
+                <td>@category.Name</td>
+                <td>@(category.IsActive ? "Active" : "Inactive")</td>
+                <td>@category.CreatedAt.ToString("u")</td>
+                <td>
+                    <form action="/admin/categories/@category.Id/toggle" method="post">
+                        <AntiforgeryToken />
+                        <button type="submit">@(category.IsActive ? "Deactivate" : "Activate")</button>
+                    </form>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<h2>Create category</h2>
+
+<EditForm Model="NewCategory" FormName="create-category" method="post" OnValidSubmit="CreateCategoryAsync">
+    <DataAnnotationsValidator />
+
+    @if (createErrors is not null)
+    {
+        <ul role="alert">
+            @foreach (var error in createErrors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    }
+
+    <div>
+        <label for="NewCategory.Name">Name</label>
+        <InputText @bind-Value="NewCategory.Name" id="NewCategory.Name" />
+        <ValidationMessage For="() => NewCategory.Name" class="validation-message" />
+    </div>
+
+    <button type="submit">Create category</button>
+</EditForm>
+
+<h2>Rename category</h2>
+
+<EditForm Model="RenameCategory" FormName="rename-category" method="post" OnValidSubmit="RenameCategoryAsync">
+    <DataAnnotationsValidator />
+
+    @if (renameErrors is not null)
+    {
+        <ul role="alert">
+            @foreach (var error in renameErrors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    }
+
+    <div>
+        <label for="RenameCategory.Id">Category</label>
+        <InputSelect @bind-Value="RenameCategory.Id" id="RenameCategory.Id">
+            <option value="">Choose a category</option>
+            @foreach (var category in categories)
+            {
+                <option value="@category.Id">@category.Name</option>
+            }
+        </InputSelect>
+        <ValidationMessage For="() => RenameCategory.Id" class="validation-message" />
+    </div>
+
+    <div>
+        <label for="RenameCategory.Name">New name</label>
+        <InputText @bind-Value="RenameCategory.Name" id="RenameCategory.Name" />
+        <ValidationMessage For="() => RenameCategory.Name" class="validation-message" />
+    </div>
+
+    <button type="submit">Rename category</button>
+</EditForm>
+
+@code {
+    private IReadOnlyList<CategoryAdminSummary> categories = [];
+    private IReadOnlyList<string>? createErrors;
+    private IReadOnlyList<string>? renameErrors;
+
+    [SupplyParameterFromForm]
+    private CreateCategoryInput NewCategory { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private RenameCategoryInput RenameCategory { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        NewCategory ??= new();
+        RenameCategory ??= new();
+        categories = await CategoryManagement.ListAllAsync(CancellationToken.None);
+    }
+
+    private async Task CreateCategoryAsync()
+    {
+        var result = await CategoryManagement.CreateAsync(
+            new CreateCategoryRequest(NewCategory.Name), CancellationToken.None);
+
+        if (!result.Succeeded)
+        {
+            createErrors = result.Errors;
+            return;
+        }
+
+        NavigationManager.NavigateTo("/admin/categories", forceLoad: true);
+    }
+
+    private async Task RenameCategoryAsync()
+    {
+        if (RenameCategory.Id is not { } categoryId)
+        {
+            renameErrors = ["Choose a category."];
+            return;
+        }
+
+        var result = await CategoryManagement.RenameAsync(categoryId, RenameCategory.Name, CancellationToken.None);
+        if (!result.Succeeded)
+        {
+            renameErrors = result.Errors;
+            return;
+        }
+
+        NavigationManager.NavigateTo("/admin/categories", forceLoad: true);
+    }
+
+    private sealed class CreateCategoryInput
+    {
+        [Required]
+        [StringLength(60)]
+        public string Name { get; set; } = "";
+    }
+
+    private sealed class RenameCategoryInput
+    {
+        [Required]
+        public Guid? Id { get; set; }
+
+        [Required]
+        [StringLength(60)]
+        public string Name { get; set; } = "";
+    }
+}

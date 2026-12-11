@@ -5,8 +5,13 @@
 
     <AuthorizeView>
         <Authorized>
+            <a href="/tickets">Tickets</a>
+            <AuthorizeView Roles="@RoleNames.Customer" Context="customerContext">
+                <a href="/tickets/new">New ticket</a>
+            </AuthorizeView>
             <AuthorizeView Roles="@RoleNames.Admin" Context="adminContext">
                 <a href="/admin/agents">Agents</a>
+                <a href="/admin/categories">Categories</a>
             </AuthorizeView>
             <span>@context.User.Identity?.Name</span>
             <form action="/logout" method="post">

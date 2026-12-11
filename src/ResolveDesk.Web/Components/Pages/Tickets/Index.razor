@@ -1,0 +1,218 @@
+@page "/tickets"
+@using Microsoft.AspNetCore.Components.Authorization
+@using ResolveDesk.Application.Users
+
+@attribute [Authorize]
+
+@inject ITicketService TicketService
+@inject ICategoryQueries CategoryQueries
+@inject IAgentManagement AgentManagement
+@inject NavigationManager NavigationManager
+
+<PageTitle>Tickets</PageTitle>
+
+<h1>Tickets</h1>
+
+<AuthorizeView Roles="@RoleNames.Customer" Context="customerContext">
+    <p>
+        <a href="/tickets/new">Create a ticket</a>
+    </p>
+</AuthorizeView>
+
+<form method="get" action="/tickets">
+    <div>
+        <label for="search">Search</label>
+        <input id="search" name="search" type="search" value="@Search" />
+    </div>
+
+    <div>
+        <label for="status">Status</label>
+        <select id="status" name="status">
+            <option value="">Any status</option>
+            @foreach (var status in Enum.GetValues<TicketStatus>())
+            {
+                <option value="@status" selected="@(IsStatusSelected(status))">@status</option>
+            }
+        </select>
+    </div>
+
+    <div>
+        <label for="priority">Priority</label>
+        <select id="priority" name="priority">
+            <option value="">Any priority</option>
+            @foreach (var priority in Enum.GetValues<Priority>())
+            {
+                <option value="@priority" selected="@(IsPrioritySelected(priority))">@priority</option>
+            }
+        </select>
+    </div>
+
+    <div>
+        <label for="category">Category</label>
+        <select id="category" name="category">
+            <option value="">Any category</option>
+            @foreach (var category in categories)
+            {
+                <option value="@category.Id" selected="@(IsCategorySelected(category.Id))">@category.Name</option>
+            }
+        </select>
+    </div>
+
+    @if (canSeeAll)
+    {
+        <div>
+            <label for="assignee">Assignee</label>
+            <select id="assignee" name="assignee">
+                <option value="">Any assignee</option>
+                @foreach (var agent in agents)
+                {
+                    <option value="@agent.Id" selected="@(IsAssigneeSelected(agent.Id))">@agent.DisplayName</option>
+                }
+            </select>
+        </div>
+    }
+
+    <button type="submit">Apply filters</button>
+    <a href="/tickets">Clear</a>
+</form>
+
+@if (result is not null)
+{
+    @if (result.Items.Count == 0)
+    {
+        <p>No tickets found.</p>
+    }
+    else
+    {
+        <p>@result.TotalCount ticket(s)</p>
+
+        <table>
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Title</th>
+                    <th>Status</th>
+                    <th>Priority</th>
+                    <th>Category</th>
+                    <th>Customer</th>
+                    <th>Assignee</th>
+                    <th>Created</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var ticket in result.Items)
+                {
+                    <tr>
+                        <td>RD-@ticket.Number</td>
+                        <td><a href="@($"/tickets/{ticket.Id}")">@ticket.Title</a></td>
+                        <td>@ticket.Status</td>
+                        <td>@ticket.Priority</td>
+                        <td>@ticket.CategoryName</td>
+                        <td>@ticket.CustomerDisplayName</td>
+                        <td>@(ticket.AssigneeDisplayName ?? "Unassigned")</td>
+                        <td>@ticket.CreatedAt.ToString("u")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        @if (result.TotalPages > 1)
+        {
+            <nav>
+                @if (result.Page > 1)
+                {
+                    <a href="@PageUrl(result.Page - 1)">Previous</a>
+                }
+                <span>Page @result.Page of @result.TotalPages</span>
+                @if (result.Page < result.TotalPages)
+                {
+                    <a href="@PageUrl(result.Page + 1)">Next</a>
+                }
+            </nav>
+        }
+    }
+}
+
+@code {
+    private TicketListResult? result;
+    private IReadOnlyList<CategorySummary> categories = [];
+    private IReadOnlyList<AgentSummary> agents = [];
+    private bool canSeeAll;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? Search { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Status { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Priority { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Category { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Assignee { get; set; }
+
+    [SupplyParameterFromQuery]
+    private int Page { get; set; } = 1;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var authenticationState = await AuthenticationStateTask;
+        if (authenticationState.User.GetUserId() is not { } userId)
+        {
+            return;
+        }
+
+        canSeeAll = authenticationState.User.IsInRole(RoleNames.Agent)
+            || authenticationState.User.IsInRole(RoleNames.Admin);
+
+        categories = await CategoryQueries.ListActiveAsync(CancellationToken.None);
+        agents = canSeeAll
+            ? await AgentManagement.ListAgentsAsync(CancellationToken.None)
+            : [];
+
+        var status = Enum.TryParse<TicketStatus>(Status, ignoreCase: true, out var parsedStatus)
+            ? parsedStatus
+            : (TicketStatus?)null;
+        var priority = Enum.TryParse<Priority>(Priority, ignoreCase: true, out var parsedPriority)
+            ? parsedPriority
+            : (Priority?)null;
+        var category = Guid.TryParse(Category, out var parsedCategory) ? parsedCategory : (Guid?)null;
+        var assignee = Guid.TryParse(Assignee, out var parsedAssignee) ? parsedAssignee : (Guid?)null;
+
+        result = await TicketService.ListTicketsAsync(
+            new TicketViewer(userId, canSeeAll),
+            new TicketQuery(Search, status, priority, category, assignee, Page),
+            CancellationToken.None);
+    }
+
+    private bool IsStatusSelected(TicketStatus value) =>
+        string.Equals(Status, value.ToString(), StringComparison.OrdinalIgnoreCase);
+
+    private bool IsPrioritySelected(Priority value) =>
+        string.Equals(Priority, value.ToString(), StringComparison.OrdinalIgnoreCase);
+
+    private bool IsCategorySelected(Guid value) =>
+        Guid.TryParse(Category, out var parsed) && parsed == value;
+
+    private bool IsAssigneeSelected(Guid value) =>
+        Guid.TryParse(Assignee, out var parsed) && parsed == value;
+
+    private string PageUrl(int page) =>
+        NavigationManager.GetUriWithQueryParameters(
+            "/tickets",
+            new Dictionary<string, object?>
+            {
+                ["search"] = Search,
+                ["status"] = Status,
+                ["priority"] = Priority,
+                ["category"] = Category,
+                ["assignee"] = Assignee,
+                ["page"] = page
+            });
+}

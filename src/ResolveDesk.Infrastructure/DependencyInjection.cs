@@ -9,10 +9,14 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using ResolveDesk.Application.Categories;
+using ResolveDesk.Application.Tickets;
 using ResolveDesk.Application.Users;
 using ResolveDesk.Infrastructure.Authentication;
+using ResolveDesk.Infrastructure.Categories;
 using ResolveDesk.Infrastructure.Identity;
 using ResolveDesk.Infrastructure.Persistence;
+using ResolveDesk.Infrastructure.Tickets;
 using StackExchange.Redis;
 
 namespace ResolveDesk.Infrastructure;
@@ -88,6 +92,9 @@ public static class DependencyInjection
         services.AddScoped<DatabaseSeeder>();
         services.AddScoped<IUserRegistration, UserRegistration>();
         services.AddScoped<IAgentManagement, AgentManagement>();
+        services.AddScoped<ICategoryQueries, CategoryQueries>();
+        services.AddScoped<ICategoryManagement, CategoryManagement>();
+        services.AddScoped<ITicketService, TicketService>();
 
         return services;
     }
