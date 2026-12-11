@@ -1,0 +1,107 @@
+@page "/login"
+
+@using System.ComponentModel.DataAnnotations
+
+@inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
+@inject ILogger<Login> Logger
+@inject RedirectManager RedirectManager
+
+<PageTitle>Log in</PageTitle>
+
+<h1>Log in</h1>
+
+<EditForm Model="Input" method="post" OnValidSubmit="LoginUser" FormName="login">
+    <DataAnnotationsValidator />
+
+    @if (errorMessage is not null)
+    {
+        <p role="alert">@errorMessage</p>
+    }
+
+    <div>
+        <label for="Input.Email">Email</label>
+        <InputText @bind-Value="Input.Email" id="Input.Email" autocomplete="username" />
+        <ValidationMessage For="() => Input.Email" class="validation-message" />
+    </div>
+
+    <div>
+        <label for="Input.Password">Password</label>
+        <InputText type="password" @bind-Value="Input.Password" id="Input.Password" autocomplete="current-password" />
+        <ValidationMessage For="() => Input.Password" class="validation-message" />
+    </div>
+
+    <div>
+        <label>
+            <InputCheckbox @bind-Value="Input.RememberMe" />
+            Remember me
+        </label>
+    </div>
+
+    <button type="submit">Log in</button>
+
+    <p>
+        <a href="/register">Register as a new user</a>
+    </p>
+</EditForm>
+
+@code {
+    private string? errorMessage;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? ReturnUrl { get; set; }
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+    }
+
+    private async Task LoginUser()
+    {
+        var user = await UserManager.FindByEmailAsync(Input.Email);
+        if (user is null)
+        {
+            errorMessage = "Invalid login attempt.";
+            return;
+        }
+
+        if (!user.IsActive)
+        {
+            errorMessage = "This account is disabled.";
+            return;
+        }
+
+        var result = await SignInManager.PasswordSignInAsync(
+            user, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+
+        if (result.Succeeded)
+        {
+            Logger.LogInformation("User {Email} logged in.", Input.Email);
+            RedirectManager.RedirectTo(ReturnUrl);
+        }
+        else if (result.IsLockedOut)
+        {
+            errorMessage = "This account is locked out. Try again later.";
+        }
+        else
+        {
+            errorMessage = "Invalid login attempt.";
+        }
+    }
+
+    private sealed class InputModel
+    {
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = "";
+
+        [Required]
+        [DataType(DataType.Password)]
+        public string Password { get; set; } = "";
+
+        public bool RememberMe { get; set; }
+    }
+}

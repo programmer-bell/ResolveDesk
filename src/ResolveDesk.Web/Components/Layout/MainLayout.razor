@@ -1,6 +1,26 @@
 ﻿@inherits LayoutComponentBase
 
-@Body
+<header>
+    <a href="/">ResolveDesk</a>
+
+    <AuthorizeView>
+        <Authorized>
+            <span>@context.User.Identity?.Name</span>
+            <form action="/logout" method="post">
+                <AntiforgeryToken />
+                <button type="submit">Log out</button>
+            </form>
+        </Authorized>
+        <NotAuthorized>
+            <a href="/login">Log in</a>
+            <a href="/register">Register</a>
+        </NotAuthorized>
+    </AuthorizeView>
+</header>
+
+<main>
+    @Body
+</main>
 
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.
