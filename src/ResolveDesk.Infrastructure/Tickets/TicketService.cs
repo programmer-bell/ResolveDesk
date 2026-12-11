@@ -374,6 +374,46 @@ public sealed class TicketService(
         return await SaveAsync(context, cancellationToken);
     }
 
+    public async Task<TicketActionResult> AddInternalNoteAsync(
+        Guid ticketId,
+        TicketActor actor,
+        string? body,
+        CancellationToken cancellationToken)
+    {
+        if (!actor.IsStaff)
+        {
+            return TicketActionResult.Failure(
+                TicketActionStatus.Forbidden,
+                "Only agents and admins can add internal notes.");
+        }
+
+        var trimmedBody = body?.Trim() ?? string.Empty;
+        if (trimmedBody.Length is < 1 or > 5000)
+        {
+            return TicketActionResult.Failure(
+                TicketActionStatus.ValidationFailed,
+                "An internal note must be 1 to 5000 characters long.");
+        }
+
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        if (!await context.Tickets.AnyAsync(candidate => candidate.Id == ticketId, cancellationToken))
+        {
+            return TicketActionResult.Failure(TicketActionStatus.NotFound, "The ticket was not found.");
+        }
+
+        context.TicketComments.Add(new TicketComment
+        {
+            Id = Guid.CreateVersion7(),
+            TicketId = ticketId,
+            AuthorId = actor.UserId,
+            Body = trimmedBody,
+            IsInternal = true,
+            CreatedAt = timeProvider.GetUtcNow()
+        });
+
+        return await SaveAsync(context, cancellationToken);
+    }
+
     public async Task ReleaseAssigneeAsync(
         Guid agentId,
         Guid? actorId,

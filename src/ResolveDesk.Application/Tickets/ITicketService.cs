@@ -49,6 +49,12 @@ public interface ITicketService
         string? body,
         CancellationToken cancellationToken);
 
+    Task<TicketActionResult> AddInternalNoteAsync(
+        Guid ticketId,
+        TicketActor actor,
+        string? body,
+        CancellationToken cancellationToken);
+
     Task<TicketActionResult> ChangeStatusAsync(
         Guid ticketId,
         TicketStatus targetStatus,

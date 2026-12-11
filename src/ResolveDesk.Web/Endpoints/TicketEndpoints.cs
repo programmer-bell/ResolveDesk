@@ -110,8 +110,10 @@ public static class TicketEndpoints
             return TypedResults.Unauthorized();
         }
 
-        var result = await ticketService.AddPublicCommentAsync(
-            id, CreateActor(user, userId), request.Body, cancellationToken);
+        var actor = CreateActor(user, userId);
+        var result = request.IsInternal
+            ? await ticketService.AddInternalNoteAsync(id, actor, request.Body, cancellationToken)
+            : await ticketService.AddPublicCommentAsync(id, actor, request.Body, cancellationToken);
         return ActionFailure(result) ?? TypedResults.NoContent();
     }
 
@@ -254,5 +256,5 @@ public static class TicketEndpoints
 
     public sealed record ChangeStatusRequest(TicketStatus Status);
 
-    public sealed record AddCommentRequest(string? Body);
+    public sealed record AddCommentRequest(string? Body, bool IsInternal = false);
 }

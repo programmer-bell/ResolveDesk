@@ -116,7 +116,11 @@ else
         @foreach (var comment in comments)
         {
             <article>
-                <p><strong>@comment.AuthorDisplayName</strong> · @comment.CreatedAt.ToString("u")</p>
+                <p>
+                    <strong>@comment.AuthorDisplayName</strong> ·
+                    @(comment.IsInternal ? "Internal note" : "Public reply") ·
+                    @comment.CreatedAt.ToString("u")
+                </p>
                 <p>@comment.Body</p>
             </article>
         }
@@ -133,6 +137,22 @@ else
         <ValidationMessage For="() => NewComment.Body" class="validation-message" />
         <button type="submit">Add public reply</button>
     </EditForm>
+
+    @if (isAgent || isAdmin)
+    {
+        <h2>Internal notes</h2>
+        <EditForm Model="InternalNote" FormName="add-internal-note" method="post" OnValidSubmit="AddInternalNoteAsync">
+            <DataAnnotationsValidator />
+            @if (internalNoteErrors is not null)
+            {
+                <p role="alert">@internalNoteErrors</p>
+            }
+            <label for="InternalNote.Body">Internal note</label>
+            <InputTextArea @bind-Value="InternalNote.Body" id="InternalNote.Body" rows="4" />
+            <ValidationMessage For="() => InternalNote.Body" class="validation-message" />
+            <button type="submit">Add internal note</button>
+        </EditForm>
+    }
 
     @if (events.Count > 0)
     {
@@ -165,11 +185,15 @@ else
     private IReadOnlyList<TicketEventDto> events = [];
     private IReadOnlyList<TicketCommentDto> comments = [];
     private string? commentErrors;
+    private string? internalNoteErrors;
     private bool isAgent;
     private bool isAdmin;
 
     [SupplyParameterFromForm]
     private CommentInput NewComment { get; set; } = default!;
+
+    [SupplyParameterFromForm(Name = "InternalNote")]
+    private CommentInput InternalNote { get; set; } = default!;
 
     [Parameter]
     public Guid Id { get; set; }
@@ -183,6 +207,7 @@ else
     protected override void OnInitialized()
     {
         NewComment ??= new();
+        InternalNote ??= new();
     }
 
     protected override async Task OnParametersSetAsync()
@@ -225,6 +250,29 @@ else
         if (!result.Succeeded)
         {
             commentErrors = string.Join(" ", result.Errors);
+            return;
+        }
+
+        NavigationManager.NavigateTo($"/tickets/{Id}", forceLoad: true);
+    }
+
+    private async Task AddInternalNoteAsync()
+    {
+        var authenticationState = await AuthenticationStateTask;
+        if (authenticationState.User.GetUserId() is not { } userId)
+        {
+            internalNoteErrors = "You must be signed in.";
+            return;
+        }
+
+        var result = await TicketService.AddInternalNoteAsync(
+            Id,
+            new TicketActor(userId, isAgent, isAdmin),
+            InternalNote.Body,
+            CancellationToken.None);
+        if (!result.Succeeded)
+        {
+            internalNoteErrors = string.Join(" ", result.Errors);
             return;
         }
 
