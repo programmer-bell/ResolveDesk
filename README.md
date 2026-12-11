@@ -25,6 +25,19 @@ Open <http://localhost:8080>. Blazor rebuilds and restarts the app when you edit
 
 `docker compose down -v` also deletes the database and Redis volumes - ask before using it.
 
+## Migrations
+
+The EF Core CLI is a local tool (`dotnet-tools.json`), never installed globally:
+
+```bash
+docker compose run --rm web dotnet tool restore
+docker compose run --rm web dotnet ef migrations add <Name> \
+  --project src/ResolveDesk.Infrastructure --startup-project src/ResolveDesk.Infrastructure \
+  --output-dir Persistence/Migrations
+docker compose run --rm web dotnet ef database update \
+  --project src/ResolveDesk.Infrastructure --startup-project src/ResolveDesk.Infrastructure
+```
+
 ## Layout
 
 ```
