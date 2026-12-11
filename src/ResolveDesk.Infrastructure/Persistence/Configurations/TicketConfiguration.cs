@@ -105,6 +105,12 @@ public sealed class TicketConfiguration : IEntityTypeConfiguration<Ticket>
         builder.Property(ticket => ticket.ResolutionBreachedAt)
             .HasColumnName("resolution_breached_at");
 
+        // Npgsql maps a uint row version to PostgreSQL's hidden xmin system column.
+        builder.Property(ticket => ticket.RowVersion)
+            .HasColumnName("xmin")
+            .HasColumnType("xid")
+            .IsRowVersion();
+
         builder.HasOne<Category>()
             .WithMany()
             .HasForeignKey(ticket => ticket.CategoryId)

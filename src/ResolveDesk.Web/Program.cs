@@ -1,14 +1,18 @@
+using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using ResolveDesk.Application.Categories;
+using ResolveDesk.Application.Tickets;
 using ResolveDesk.Application.Users;
+using ResolveDesk.Domain.Tickets;
 using ResolveDesk.Domain.Users;
 using ResolveDesk.Infrastructure;
 using ResolveDesk.Infrastructure.Identity;
 using ResolveDesk.Infrastructure.Persistence;
+using ResolveDesk.Web;
 using ResolveDesk.Web.Components;
 using ResolveDesk.Web.Components.Account;
 using ResolveDesk.Web.Endpoints;
@@ -123,6 +127,23 @@ app.MapPost("/admin/agents/{id:guid}/toggle", [RequireAntiforgeryToken] async (
     })
     .RequireAuthorization(policy => policy.RequireRole(RoleNames.Admin));
 
+app.MapPost("/tickets/{id:guid}/status", [RequireAntiforgeryToken] async (
+        Guid id, TicketStatus status, ClaimsPrincipal user, ITicketService ticketService,
+        CancellationToken cancellationToken) =>
+    {
+        var actor = CreateTicketActor(user);
+        if (actor is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await ticketService.ChangeStatusAsync(id, status, actor, cancellationToken);
+        return result.Succeeded
+            ? Results.LocalRedirect($"/tickets/{id}")
+            : Results.LocalRedirect(ErrorUrl(id, result));
+    })
+    .RequireAuthorization();
+
 // Used by the admin categories page; the page itself is cookie-authenticated.
 app.MapPost("/admin/categories/{id:guid}/toggle", [RequireAntiforgeryToken] async (
         Guid id, ICategoryManagement categoryManagement, CancellationToken cancellationToken) =>
@@ -134,6 +155,40 @@ app.MapPost("/admin/categories/{id:guid}/toggle", [RequireAntiforgeryToken] asyn
     })
     .RequireAuthorization(policy => policy.RequireRole(RoleNames.Admin));
 
+// Cookie-authenticated actions used by the ticket detail page.
+app.MapPost("/tickets/{id:guid}/claim", [RequireAntiforgeryToken] async (
+        Guid id, ClaimsPrincipal user, ITicketService ticketService, CancellationToken cancellationToken) =>
+    {
+        var actor = CreateTicketActor(user);
+        if (actor is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await ticketService.ClaimTicketAsync(id, actor, cancellationToken);
+        return result.Succeeded
+            ? Results.LocalRedirect($"/tickets/{id}")
+            : Results.LocalRedirect(ErrorUrl(id, result));
+    })
+    .RequireAuthorization(policy => policy.RequireRole(RoleNames.Agent, RoleNames.Admin));
+
+app.MapPost("/tickets/{id:guid}/assign", [RequireAntiforgeryToken] async (
+        Guid id, Guid assigneeId, ClaimsPrincipal user, ITicketService ticketService,
+        CancellationToken cancellationToken) =>
+    {
+        var actor = CreateTicketActor(user);
+        if (actor is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await ticketService.AssignTicketAsync(id, assigneeId, actor, cancellationToken);
+        return result.Succeeded
+            ? Results.LocalRedirect($"/tickets/{id}")
+            : Results.LocalRedirect(ErrorUrl(id, result));
+    })
+    .RequireAuthorization(policy => policy.RequireRole(RoleNames.Admin));
+
 // Migrate and seed on startup. Tests and tools turn this off with Database__SeedOnStartup=false.
 if (app.Configuration.GetValue("Database:SeedOnStartup", true))
 {
@@ -142,6 +197,25 @@ if (app.Configuration.GetValue("Database:SeedOnStartup", true))
 }
 
 app.Run();
+
+static ResolveDesk.Domain.Tickets.TicketActor? CreateTicketActor(ClaimsPrincipal user)
+{
+    if (user.GetUserId() is not { } userId)
+    {
+        return null;
+    }
+
+    return new ResolveDesk.Domain.Tickets.TicketActor(
+        userId,
+        user.IsInRole(RoleNames.Agent),
+        user.IsInRole(RoleNames.Admin));
+}
+
+static string ErrorUrl(Guid ticketId, TicketActionResult result)
+{
+    var message = Uri.EscapeDataString(result.Errors.FirstOrDefault() ?? "The action failed.");
+    return $"/tickets/{ticketId}?error={message}";
+}
 
 // Makes Program visible to WebApplicationFactory<Program> in the integration tests.
 public partial class Program;

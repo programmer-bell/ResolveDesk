@@ -50,6 +50,9 @@ public sealed class Ticket
 
     public DateTimeOffset? ResolutionBreachedAt { get; set; }
 
+    /// <summary>PostgreSQL's xmin system column, used for optimistic concurrency.</summary>
+    public uint RowVersion { get; set; }
+
     /// <summary>
     /// Creates a new, unassigned ticket. Customers do not choose a priority, so it starts Normal.
     /// </summary>
