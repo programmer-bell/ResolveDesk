@@ -32,7 +32,8 @@ public static class DependencyInjection
 
         services.AddIdentityCore<ApplicationUser>(options => options.User.RequireUniqueEmail = true)
             .AddRoles<IdentityRole<Guid>>()
-            .AddEntityFrameworkStores<ResolveDeskDbContext>();
+            .AddEntityFrameworkStores<ResolveDeskDbContext>()
+            .AddSignInManager();
 
         // Cookie encryption keys live in Redis so they survive container restarts.
         // Registered lazily: nothing connects to Redis until a key is actually used.
