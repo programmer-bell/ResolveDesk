@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using ResolveDesk.Domain.Categories;
 using ResolveDesk.Domain.Sla;
+using ResolveDesk.Domain.Tickets;
 using ResolveDesk.Infrastructure.Identity;
 
 namespace ResolveDesk.Infrastructure.Persistence;
@@ -17,9 +18,14 @@ public sealed class ResolveDeskDbContext(DbContextOptions<ResolveDeskDbContext> 
 
     public DbSet<SlaPolicy> SlaPolicies => Set<SlaPolicy>();
 
+    public DbSet<Ticket> Tickets => Set<Ticket>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // Ticket numbers are public and must never be reused, so they come from a sequence.
+        modelBuilder.HasSequence<long>("ticket_number_seq").StartsAt(1001).IncrementsBy(1);
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ResolveDeskDbContext).Assembly);
 

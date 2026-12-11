@@ -1,0 +1,123 @@
+@page "/tickets/new"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Components.Authorization
+
+@attribute [Authorize(Roles = RoleNames.Customer)]
+
+@inject ITicketService TicketService
+@inject ICategoryQueries CategoryQueries
+@inject NavigationManager NavigationManager
+
+<PageTitle>New ticket</PageTitle>
+
+<h1>New ticket</h1>
+
+@if (categories.Count == 0)
+{
+    <p role="alert">No active categories are available. Ask an administrator to add one.</p>
+}
+
+<EditForm Model="Input" method="post" OnValidSubmit="CreateTicketAsync" FormName="create-ticket">
+    <DataAnnotationsValidator />
+
+    @if (createErrors is not null)
+    {
+        <ul role="alert">
+            @foreach (var error in createErrors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    }
+
+    <div>
+        <label for="Input.Title">Title</label>
+        <InputText @bind-Value="Input.Title" id="Input.Title" />
+        <ValidationMessage For="() => Input.Title" class="validation-message" />
+    </div>
+
+    <div>
+        <label for="Input.CategoryId">Category</label>
+        <InputSelect @bind-Value="Input.CategoryId" id="Input.CategoryId">
+            <option value="">Choose a category</option>
+            @foreach (var category in categories)
+            {
+                <option value="@category.Id">@category.Name</option>
+            }
+        </InputSelect>
+        <ValidationMessage For="() => Input.CategoryId" class="validation-message" />
+    </div>
+
+    <div>
+        <label for="Input.Description">Description</label>
+        <InputTextArea @bind-Value="Input.Description" id="Input.Description" rows="8" />
+        <ValidationMessage For="() => Input.Description" class="validation-message" />
+    </div>
+
+    <button type="submit" disabled="@(categories.Count == 0)">Create ticket</button>
+
+    <p>
+        <a href="/tickets">Back to tickets</a>
+    </p>
+</EditForm>
+
+@code {
+    private IReadOnlyList<CategorySummary> categories = [];
+    private IReadOnlyList<string>? createErrors;
+
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Input ??= new();
+        categories = await CategoryQueries.ListActiveAsync(CancellationToken.None);
+    }
+
+    private async Task CreateTicketAsync()
+    {
+        var authenticationState = await AuthenticationStateTask;
+        if (authenticationState.User.GetUserId() is not { } customerId)
+        {
+            createErrors = ["You must be signed in to create a ticket."];
+            return;
+        }
+
+        if (Input.CategoryId is not { } categoryId)
+        {
+            createErrors = ["Choose a category."];
+            return;
+        }
+
+        var result = await TicketService.CreateTicketAsync(
+            customerId,
+            new CreateTicketRequest(categoryId, Input.Title, Input.Description),
+            CancellationToken.None);
+
+        if (!result.Succeeded)
+        {
+            createErrors = result.Errors;
+            return;
+        }
+
+        // Post/Redirect/Get: refresh should not create the ticket twice.
+        NavigationManager.NavigateTo($"/tickets/{result.TicketId}", forceLoad: true);
+    }
+
+    private sealed class InputModel
+    {
+        [Required]
+        [StringLength(TicketRules.TitleMaxLength, MinimumLength = TicketRules.TitleMinLength)]
+        public string Title { get; set; } = "";
+
+        [Required]
+        public Guid? CategoryId { get; set; }
+
+        [Required]
+        [StringLength(TicketRules.DescriptionMaxLength, MinimumLength = TicketRules.DescriptionMinLength)]
+        public string Description { get; set; } = "";
+    }
+}

@@ -101,6 +101,8 @@ app.MapRazorComponents<App>()
 
 app.MapAuthEndpoints();
 app.MapUserEndpoints();
+app.MapCategoryEndpoints();
+app.MapTicketEndpoints();
 
 // POST only: a GET logout would let any link or image log the user out.
 app.MapPost("/logout", [RequireAntiforgeryToken] async (SignInManager<ApplicationUser> signInManager) =>
