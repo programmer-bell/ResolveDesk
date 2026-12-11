@@ -4,8 +4,8 @@
 
 @inject UserManager<ApplicationUser> UserManager
 @inject SignInManager<ApplicationUser> SignInManager
+@inject IUserRegistration UserRegistration
 @inject ILogger<Register> Logger
-@inject TimeProvider TimeProvider
 @inject RedirectManager RedirectManager
 
 <PageTitle>Register</PageTitle>
@@ -15,12 +15,12 @@
 <EditForm Model="Input" method="post" OnValidSubmit="RegisterUser" FormName="register">
     <DataAnnotationsValidator />
 
-    @if (identityErrors is not null)
+    @if (registrationErrors is not null)
     {
         <ul role="alert">
-            @foreach (var error in identityErrors)
+            @foreach (var error in registrationErrors)
             {
-                <li>@error.Description</li>
+                <li>@error</li>
             }
         </ul>
     }
@@ -57,7 +57,7 @@
 </EditForm>
 
 @code {
-    private IEnumerable<IdentityError>? identityErrors;
+    private IReadOnlyList<string>? registrationErrors;
 
     [SupplyParameterFromForm]
     private InputModel Input { get; set; } = default!;
@@ -72,33 +72,24 @@
 
     private async Task RegisterUser()
     {
-        var user = new ApplicationUser
-        {
-            Id = Guid.CreateVersion7(),
-            UserName = Input.Email,
-            Email = Input.Email,
-            DisplayName = Input.DisplayName,
-            IsActive = true,
-            LockoutEnabled = true,
-            CreatedAt = TimeProvider.GetUtcNow()
-        };
+        var result = await UserRegistration.RegisterCustomerAsync(
+            new RegistrationRequest(Input.Email, Input.Password, Input.DisplayName), CancellationToken.None);
 
-        var createResult = await UserManager.CreateAsync(user, Input.Password);
-        if (!createResult.Succeeded)
+        if (!result.Succeeded)
         {
-            identityErrors = createResult.Errors;
-            return;
-        }
-
-        // Self-registration always creates a Customer; only an Admin creates Agents (docs/FEATURES.md).
-        var roleResult = await UserManager.AddToRoleAsync(user, RoleNames.Customer);
-        if (!roleResult.Succeeded)
-        {
-            identityErrors = roleResult.Errors;
+            registrationErrors = result.Errors;
             return;
         }
 
         Logger.LogInformation("User {Email} registered.", Input.Email);
+
+        var user = await UserManager.FindByIdAsync(result.UserId!.Value.ToString());
+        if (user is null)
+        {
+            registrationErrors = ["The account was created but could not be loaded."];
+            return;
+        }
+
         await SignInManager.SignInAsync(user, isPersistent: false);
         RedirectManager.RedirectTo(ReturnUrl);
     }

@@ -3,8 +3,12 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using ResolveDesk.Domain.Users;
+using ResolveDesk.Infrastructure.Identity;
 
 namespace ResolveDesk.IntegrationTests;
 
@@ -140,6 +144,80 @@ public class AuthApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, first.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, second.StatusCode);
         Assert.Equal(HttpStatusCode.TooManyRequests, third.StatusCode);
+    }
+
+    [Fact]
+    public async Task Register_creates_a_customer_account()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+        var email = TestIdentity.UniqueEmail();
+        await TestIdentity.EnsureRolesAsync(factory);
+
+        try
+        {
+            var response = await client.PostAsJsonAsync("/api/v1/auth/register",
+                new { email, password = TestIdentity.Password, displayName = "API User" });
+
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = await userManager.FindByEmailAsync(email);
+            Assert.NotNull(user);
+            Assert.True(await userManager.IsInRoleAsync(user, RoleNames.Customer));
+            Assert.False(await userManager.IsInRoleAsync(user, RoleNames.Admin));
+        }
+        finally
+        {
+            await TestIdentity.DeleteUserAsync(factory, email);
+        }
+    }
+
+    [Fact]
+    public async Task Register_rejects_an_email_that_is_already_taken()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+        var email = TestIdentity.UniqueEmail();
+        await TestIdentity.CreateUserAsync(factory, email);
+
+        try
+        {
+            var response = await client.PostAsJsonAsync("/api/v1/auth/register",
+                new { email, password = TestIdentity.Password, displayName = "API User" });
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+        finally
+        {
+            await TestIdentity.DeleteUserAsync(factory, email);
+        }
+    }
+
+    [Fact]
+    public async Task Register_rejects_a_weak_password()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+        var email = TestIdentity.UniqueEmail();
+        await TestIdentity.EnsureRolesAsync(factory);
+
+        try
+        {
+            var response = await client.PostAsJsonAsync("/api/v1/auth/register",
+                new { email, password = "short", displayName = "API User" });
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.Null(await userManager.FindByEmailAsync(email));
+        }
+        finally
+        {
+            await TestIdentity.DeleteUserAsync(factory, email);
+        }
     }
 
     private static async Task<HttpResponseMessage> PostTokenAsync(HttpClient client, string email, string password)

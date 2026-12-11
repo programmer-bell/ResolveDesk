@@ -1,4 +1,6 @@
+using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Identity;
+using ResolveDesk.Application.Users;
 using ResolveDesk.Infrastructure.Authentication;
 using ResolveDesk.Infrastructure.Identity;
 
@@ -15,9 +17,51 @@ public static class AuthEndpoints
             .RequireRateLimiting(RateLimitPolicy)
             .AllowAnonymous();
 
+        group.MapPost("/register", RegisterCustomer);
         group.MapPost("/token", IssueToken);
 
         return endpoints;
+    }
+
+    private static async Task<IResult> RegisterCustomer(
+        RegisterRequest request,
+        IUserRegistration registration,
+        CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(request.Email) || !new EmailAddressAttribute().IsValid(request.Email))
+        {
+            errors["email"] = ["A valid email address is required."];
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Password))
+        {
+            errors["password"] = ["A password is required."];
+        }
+
+        if (string.IsNullOrWhiteSpace(request.DisplayName))
+        {
+            errors["displayName"] = ["A display name is required."];
+        }
+
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+
+        var result = await registration.RegisterCustomerAsync(
+            new RegistrationRequest(request.Email, request.Password, request.DisplayName), cancellationToken);
+        if (!result.Succeeded)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["registration"] = result.Errors.ToArray()
+            });
+        }
+
+        return TypedResults.Created(
+            $"/api/v1/users/{result.UserId}",
+            new RegisterResponse(result.UserId!.Value, request.Email, request.DisplayName));
     }
 
     private static async Task<IResult> IssueToken(
@@ -65,6 +109,10 @@ public static class AuthEndpoints
 
     private static IResult InvalidCredentials() =>
         TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Invalid email or password.");
+
+    public sealed record RegisterRequest(string Email, string Password, string DisplayName);
+
+    public sealed record RegisterResponse(Guid Id, string Email, string DisplayName);
 
     public sealed record TokenRequest(string Email, string Password);
 

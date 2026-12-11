@@ -9,6 +9,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using ResolveDesk.Application.Users;
 using ResolveDesk.Infrastructure.Authentication;
 using ResolveDesk.Infrastructure.Identity;
 using ResolveDesk.Infrastructure.Persistence;
@@ -85,6 +86,7 @@ public static class DependencyInjection
 
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<DatabaseSeeder>();
+        services.AddScoped<IUserRegistration, UserRegistration>();
 
         return services;
     }
