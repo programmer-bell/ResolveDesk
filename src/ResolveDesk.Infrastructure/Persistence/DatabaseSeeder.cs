@@ -71,6 +71,7 @@ public sealed class DatabaseSeeder(
                 EmailConfirmed = true,
                 DisplayName = configuration["Admin:DisplayName"] ?? "Administrator",
                 IsActive = true,
+                LockoutEnabled = true,
                 CreatedAt = timeProvider.GetUtcNow()
             };
 

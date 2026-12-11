@@ -23,6 +23,7 @@ services:
       Admin__Email: ${ADMIN_EMAIL:-}
       Admin__Password: ${ADMIN_PASSWORD:-}
       Admin__DisplayName: ${ADMIN_DISPLAY_NAME:-Administrator}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:-}
       # On Docker Desktop (Mac/Windows) uncomment this if file changes are not detected:
       # DOTNET_USE_POLLING_FILE_WATCHER: "1"
     command: dotnet watch --project src/ResolveDesk.Web --no-launch-profile --non-interactive
@@ -75,6 +76,8 @@ services:
       ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__Default: Host=db;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
       ConnectionStrings__Redis: redis:6379
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:-integration-test-signing-key-0123456789abcdef}
+      RateLimiting__AuthPermitLimit: "1000"
       # Tests seed explicitly when they need to; startup seeding would race between test classes.
       Database__SeedOnStartup: "false"
     command: dotnet test ResolveDesk.slnx

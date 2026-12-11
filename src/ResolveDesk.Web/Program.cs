@@ -1,11 +1,14 @@
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 using ResolveDesk.Infrastructure;
 using ResolveDesk.Infrastructure.Identity;
 using ResolveDesk.Infrastructure.Persistence;
 using ResolveDesk.Web.Components;
 using ResolveDesk.Web.Components.Account;
+using ResolveDesk.Web.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -23,6 +26,37 @@ builder.Services.AddAuthorization();
 builder.Services.ConfigureApplicationCookie(options => options.LoginPath = "/login");
 builder.Services.AddScoped<RedirectManager>();
 
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.AddPolicy(AuthEndpoints.RateLimitPolicy, context =>
+    {
+        // Read at request time so tests can lower the limit without restarting.
+        var configuration = context.RequestServices.GetRequiredService<IConfiguration>();
+        var permitLimit = configuration.GetValue("RateLimiting:AuthPermitLimit", 10);
+        var window = TimeSpan.FromSeconds(configuration.GetValue("RateLimiting:AuthWindowSeconds", 60));
+
+        // One bucket per client IP. Behind a reverse proxy, forwarded headers must be trusted first.
+        var partitionKey = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+        return RateLimitPartition.GetFixedWindowLimiter(partitionKey, _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = window,
+            QueueLimit = 0
+        });
+    });
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        await Results.Problem(
+                statusCode: StatusCodes.Status429TooManyRequests,
+                title: "Too many requests. Try again later.")
+            .ExecuteAsync(context.HttpContext);
+    };
+});
+
 var app = builder.Build();
 
 // Configure the HTTP request pipeline.
@@ -35,6 +69,7 @@ if (!app.Environment.IsDevelopment())
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
 app.UseAntiforgery();
+app.UseRateLimiter();
 
 // Liveness answers "is the process up". It must never run dependency checks,
 // otherwise a database outage would get the whole app restarted.
@@ -53,6 +88,8 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
+app.MapAuthEndpoints();
 
 // POST only: a GET logout would let any link or image log the user out.
 app.MapPost("/logout", [RequireAntiforgeryToken] async (SignInManager<ApplicationUser> signInManager) =>
