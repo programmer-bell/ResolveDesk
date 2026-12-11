@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using ResolveDesk.Application.Categories;
 using ResolveDesk.Application.Tickets;
 using ResolveDesk.Application.Users;
+using ResolveDesk.Domain.Tickets;
 using ResolveDesk.Domain.Users;
 using ResolveDesk.Infrastructure;
 using ResolveDesk.Infrastructure.Identity;
@@ -125,6 +126,23 @@ app.MapPost("/admin/agents/{id:guid}/toggle", [RequireAntiforgeryToken] async (
             : Results.LocalRedirect("/admin/agents");
     })
     .RequireAuthorization(policy => policy.RequireRole(RoleNames.Admin));
+
+app.MapPost("/tickets/{id:guid}/status", [RequireAntiforgeryToken] async (
+        Guid id, TicketStatus status, ClaimsPrincipal user, ITicketService ticketService,
+        CancellationToken cancellationToken) =>
+    {
+        var actor = CreateTicketActor(user);
+        if (actor is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await ticketService.ChangeStatusAsync(id, status, actor, cancellationToken);
+        return result.Succeeded
+            ? Results.LocalRedirect($"/tickets/{id}")
+            : Results.LocalRedirect(ErrorUrl(id, result));
+    })
+    .RequireAuthorization();
 
 // Used by the admin categories page; the page itself is cookie-authenticated.
 app.MapPost("/admin/categories/{id:guid}/toggle", [RequireAntiforgeryToken] async (

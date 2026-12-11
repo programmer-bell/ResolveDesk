@@ -50,6 +50,7 @@ public sealed class TicketService(
             policy);
 
         context.Tickets.Add(ticket);
+        context.TicketEvents.Add(NewEvent(ticket.Id, customerId, TicketEventType.Created, null, ticket.Title, ticket.CreatedAt));
         await context.SaveChangesAsync(cancellationToken);
 
         return CreateTicketResult.Success(ticket.Id, ticket.Number);
@@ -194,6 +195,15 @@ public sealed class TicketService(
         ticket.AssigneeId = actor.UserId;
         ticket.Status = TicketStatus.Assigned;
         ticket.UpdatedAt = now;
+        context.TicketEvents.Add(NewEvent(
+            ticket.Id, actor.UserId, TicketEventType.Claimed, null, actor.UserId.ToString(), now));
+        context.TicketEvents.Add(NewEvent(
+            ticket.Id,
+            actor.UserId,
+            TicketEventType.StatusChanged,
+            nameof(TicketStatus.New),
+            nameof(TicketStatus.Assigned),
+            now));
         return await SaveAsync(context, cancellationToken);
     }
 
@@ -236,15 +246,148 @@ public sealed class TicketService(
                 "Choose an active agent.");
         }
 
-        if (ticket.Status == TicketStatus.New)
+        var oldAssignee = ticket.AssigneeId?.ToString();
+        var wasNew = ticket.Status == TicketStatus.New;
+        if (wasNew)
         {
             ticket.Status = TicketStatus.Assigned;
         }
 
         ticket.AssigneeId = assigneeId;
         ticket.UpdatedAt = now;
+        context.TicketEvents.Add(NewEvent(
+            ticket.Id, actor.UserId, TicketEventType.Assigned, oldAssignee, assigneeId.ToString(), now));
+        if (wasNew)
+        {
+            context.TicketEvents.Add(NewEvent(
+                ticket.Id,
+                actor.UserId,
+                TicketEventType.StatusChanged,
+                nameof(TicketStatus.New),
+                nameof(TicketStatus.Assigned),
+                now));
+        }
+
         return await SaveAsync(context, cancellationToken);
     }
+
+    public async Task<TicketActionResult> ChangeStatusAsync(
+        Guid ticketId,
+        TicketStatus targetStatus,
+        TicketActor actor,
+        CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var ticket = await context.Tickets.SingleOrDefaultAsync(
+            candidate => candidate.Id == ticketId, cancellationToken);
+        if (ticket is null)
+        {
+            return TicketActionResult.Failure(TicketActionStatus.NotFound, "The ticket was not found.");
+        }
+
+        var transition = (ticket.Status, targetStatus) switch
+        {
+            (TicketStatus.Assigned, TicketStatus.InProgress) => TicketTransition.StartWork,
+            (TicketStatus.InProgress, TicketStatus.WaitingOnCustomer) => TicketTransition.WaitOnCustomer,
+            (TicketStatus.WaitingOnCustomer, TicketStatus.InProgress) => TicketTransition.Resume,
+            (TicketStatus.InProgress, TicketStatus.Resolved) => TicketTransition.Resolve,
+            (TicketStatus.Resolved, TicketStatus.InProgress) => TicketTransition.Reopen,
+            (TicketStatus.New, TicketStatus.Closed) => TicketTransition.Close,
+            (TicketStatus.Resolved, TicketStatus.Closed) => TicketTransition.Close,
+            _ => (TicketTransition?)null
+        };
+
+        var now = timeProvider.GetUtcNow();
+        if (transition is null
+            || !TicketWorkflow.IsAllowed(ticket, transition.Value, actor, now, hasPublicComment: false))
+        {
+            return TicketActionResult.Failure(
+                TicketActionStatus.InvalidTransition,
+                targetStatus == TicketStatus.Resolved
+                    ? "A public reply must exist before resolving."
+                    : "That status change is not allowed.");
+        }
+
+        var oldStatus = ticket.Status;
+        switch (transition.Value)
+        {
+            case TicketTransition.WaitOnCustomer:
+                ticket.PausedAt = now;
+                break;
+            case TicketTransition.Resolve:
+                ticket.ResolvedAt = now;
+                ticket.PausedAt = now;
+                break;
+            case TicketTransition.Reopen:
+                ticket.ResolvedAt = null;
+                ticket.PausedAt = null;
+                break;
+            case TicketTransition.Close:
+                ticket.ClosedAt = now;
+                ticket.PausedAt = now;
+                break;
+        }
+
+        ticket.Status = targetStatus;
+        ticket.UpdatedAt = now;
+        context.TicketEvents.Add(NewEvent(
+            ticket.Id,
+            actor.IsSystem ? null : actor.UserId,
+            TicketEventType.StatusChanged,
+            oldStatus.ToString(),
+            targetStatus.ToString(),
+            now));
+
+        return await SaveAsync(context, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<TicketEventDto>?> GetEventsAsync(
+        Guid ticketId,
+        TicketViewer viewer,
+        CancellationToken cancellationToken)
+    {
+        if (!viewer.CanSeeAllTickets)
+        {
+            return null;
+        }
+
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        if (!await context.Tickets.AnyAsync(ticket => ticket.Id == ticketId, cancellationToken))
+        {
+            return null;
+        }
+
+        return await context.TicketEvents
+            .AsNoTracking()
+            .Where(ticketEvent => ticketEvent.TicketId == ticketId)
+            .OrderBy(ticketEvent => ticketEvent.CreatedAt)
+            .Select(ticketEvent => new TicketEventDto(
+                ticketEvent.Id,
+                ticketEvent.ActorId,
+                ticketEvent.Type,
+                ticketEvent.OldValue,
+                ticketEvent.NewValue,
+                ticketEvent.CreatedAt))
+            .ToListAsync(cancellationToken);
+    }
+
+    private static TicketEvent NewEvent(
+        Guid ticketId,
+        Guid? actorId,
+        TicketEventType type,
+        string? oldValue,
+        string? newValue,
+        DateTimeOffset now) =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            TicketId = ticketId,
+            ActorId = actorId,
+            Type = type,
+            OldValue = oldValue,
+            NewValue = newValue,
+            CreatedAt = now
+        };
 
     private static async Task<TicketActionResult> SaveAsync(
         ResolveDeskDbContext context,

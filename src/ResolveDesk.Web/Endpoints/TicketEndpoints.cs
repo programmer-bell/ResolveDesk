@@ -37,8 +37,47 @@ public static class TicketEndpoints
             policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
             policy.RequireRole(RoleNames.Admin);
         });
+        group.MapPost("/{id:guid}/status", ChangeStatus);
+        group.MapGet("/{id:guid}/events", GetEvents).RequireAuthorization(policy =>
+        {
+            policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
+            policy.RequireRole(RoleNames.Agent, RoleNames.Admin);
+        });
 
         return endpoints;
+    }
+
+    private static async Task<IResult> ChangeStatus(
+        Guid id,
+        ChangeStatusRequest request,
+        ClaimsPrincipal user,
+        ITicketService ticketService,
+        CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var result = await ticketService.ChangeStatusAsync(
+            id, request.Status, CreateActor(user, userId), cancellationToken);
+        return ActionFailure(result) ?? TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> GetEvents(
+        Guid id,
+        ClaimsPrincipal user,
+        ITicketService ticketService,
+        CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var events = await ticketService.GetEventsAsync(
+            id, new TicketViewer(userId, true), cancellationToken);
+        return events is null ? TypedResults.NotFound() : TypedResults.Ok(events);
     }
 
     private static async Task<IResult> Claim(
@@ -177,4 +216,6 @@ public static class TicketEndpoints
         Priority Priority);
 
     public sealed record AssignTicketRequest(Guid AssigneeId);
+
+    public sealed record ChangeStatusRequest(TicketStatus Status);
 }

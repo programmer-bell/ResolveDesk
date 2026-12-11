@@ -32,7 +32,26 @@ public interface ITicketService
         Guid assigneeId,
         TicketActor actor,
         CancellationToken cancellationToken);
+
+    Task<TicketActionResult> ChangeStatusAsync(
+        Guid ticketId,
+        TicketStatus targetStatus,
+        TicketActor actor,
+        CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<TicketEventDto>?> GetEventsAsync(
+        Guid ticketId,
+        TicketViewer viewer,
+        CancellationToken cancellationToken);
 }
+
+public sealed record TicketEventDto(
+    Guid Id,
+    Guid? ActorId,
+    TicketEventType Type,
+    string? OldValue,
+    string? NewValue,
+    DateTimeOffset CreatedAt);
 
 public enum TicketActionStatus
 {

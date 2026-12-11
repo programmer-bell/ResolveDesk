@@ -74,6 +74,15 @@ internal static class TestTickets
         var contextFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ResolveDeskDbContext>>();
         await using var context = await contextFactory.CreateDbContextAsync();
 
+        var ticketIds = await context.Tickets
+            .Where(ticket => ticket.CustomerId == customerId)
+            .Select(ticket => ticket.Id)
+            .ToListAsync();
+        var events = await context.TicketEvents
+            .Where(ticketEvent => ticketIds.Contains(ticketEvent.TicketId))
+            .ToListAsync();
+        context.TicketEvents.RemoveRange(events);
+
         var tickets = await context.Tickets
             .Where(ticket => ticket.CustomerId == customerId)
             .ToListAsync();

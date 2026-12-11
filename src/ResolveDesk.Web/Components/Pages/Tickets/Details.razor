@@ -74,6 +74,55 @@ else
             <button type="submit">Assign</button>
         </form>
     }
+
+    <h2>Actions</h2>
+    @if (isAgent || isAdmin)
+    {
+        @if (ticket.Status == TicketStatus.Assigned)
+        {
+            @StatusForm(TicketStatus.InProgress, "Start work")
+        }
+        else if (ticket.Status == TicketStatus.InProgress)
+        {
+            @StatusForm(TicketStatus.WaitingOnCustomer, "Wait on customer")
+            @StatusForm(TicketStatus.Resolved, "Resolve")
+        }
+        else if (ticket.Status == TicketStatus.WaitingOnCustomer)
+        {
+            @StatusForm(TicketStatus.InProgress, "Resume")
+        }
+    }
+    else
+    {
+        @if (ticket.Status is TicketStatus.New or TicketStatus.Resolved)
+        {
+            @StatusForm(TicketStatus.Closed, "Close ticket")
+        }
+        @if (ticket.Status == TicketStatus.Resolved)
+        {
+            @StatusForm(TicketStatus.InProgress, "Reopen")
+        }
+    }
+
+    @if (events.Count > 0)
+    {
+        <h2>History</h2>
+        <ul>
+            @foreach (var ticketEvent in events)
+            {
+                <li>@ticketEvent.CreatedAt.ToString("u") — @ticketEvent.Type: @ticketEvent.OldValue → @ticketEvent.NewValue</li>
+            }
+        </ul>
+    }
+}
+
+@code {
+    private RenderFragment StatusForm(TicketStatus Target, string Label) =>
+        @<form action="/tickets/@Id/status" method="post">
+            <AntiforgeryToken />
+            <input type="hidden" name="status" value="@Target" />
+            <button type="submit">@Label</button>
+        </form>;
 }
 
 <p>
@@ -83,6 +132,7 @@ else
 @code {
     private TicketDetails? ticket;
     private IReadOnlyList<AgentSummary> agents = [];
+    private IReadOnlyList<TicketEventDto> events = [];
     private bool isAgent;
     private bool isAdmin;
 
@@ -111,5 +161,8 @@ else
             Id,
             new TicketViewer(userId, canSeeAll),
             CancellationToken.None);
+        events = canSeeAll
+            ? await TicketService.GetEventsAsync(Id, new TicketViewer(userId, true), CancellationToken.None) ?? []
+            : [];
     }
 }
