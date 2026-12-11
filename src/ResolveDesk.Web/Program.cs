@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using ResolveDesk.Application.Categories;
 using ResolveDesk.Application.Users;
 using ResolveDesk.Domain.Users;
 using ResolveDesk.Infrastructure;
@@ -119,6 +120,17 @@ app.MapPost("/admin/agents/{id:guid}/toggle", [RequireAntiforgeryToken] async (
         return result.Status == AgentResultStatus.NotFound
             ? Results.NotFound()
             : Results.LocalRedirect("/admin/agents");
+    })
+    .RequireAuthorization(policy => policy.RequireRole(RoleNames.Admin));
+
+// Used by the admin categories page; the page itself is cookie-authenticated.
+app.MapPost("/admin/categories/{id:guid}/toggle", [RequireAntiforgeryToken] async (
+        Guid id, ICategoryManagement categoryManagement, CancellationToken cancellationToken) =>
+    {
+        var result = await categoryManagement.ToggleActiveAsync(id, cancellationToken);
+        return result.Status == CategoryResultStatus.NotFound
+            ? Results.NotFound()
+            : Results.LocalRedirect("/admin/categories");
     })
     .RequireAuthorization(policy => policy.RequireRole(RoleNames.Admin));
 

@@ -93,6 +93,7 @@ public static class DependencyInjection
         services.AddScoped<IUserRegistration, UserRegistration>();
         services.AddScoped<IAgentManagement, AgentManagement>();
         services.AddScoped<ICategoryQueries, CategoryQueries>();
+        services.AddScoped<ICategoryManagement, CategoryManagement>();
         services.AddScoped<ITicketService, TicketService>();
 
         return services;

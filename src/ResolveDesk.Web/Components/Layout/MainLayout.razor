@@ -11,6 +11,7 @@
             </AuthorizeView>
             <AuthorizeView Roles="@RoleNames.Admin" Context="adminContext">
                 <a href="/admin/agents">Agents</a>
+                <a href="/admin/categories">Categories</a>
             </AuthorizeView>
             <span>@context.User.Identity?.Name</span>
             <form action="/logout" method="post">
