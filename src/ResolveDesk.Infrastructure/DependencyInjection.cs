@@ -87,6 +87,7 @@ public static class DependencyInjection
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<DatabaseSeeder>();
         services.AddScoped<IUserRegistration, UserRegistration>();
+        services.AddScoped<IAgentManagement, AgentManagement>();
 
         return services;
     }

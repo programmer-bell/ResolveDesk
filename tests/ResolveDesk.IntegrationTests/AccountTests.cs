@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -17,12 +16,12 @@ public class AccountTests
     {
         using var factory = new WebApplicationFactory<Program>();
         await TestIdentity.EnsureRolesAsync(factory);
-        using var client = CreateClient(factory);
+        using var client = TestBrowser.CreateClient(factory);
         var email = TestIdentity.UniqueEmail();
 
         try
         {
-            var response = await PostFormAsync(client, "/register", RegisterFields(email));
+            var response = await TestBrowser.PostFormAsync(client, "/register", RegisterFields(email));
 
             Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
             Assert.Contains(email, await client.GetStringAsync("/"));
@@ -45,15 +44,15 @@ public class AccountTests
     {
         using var factory = new WebApplicationFactory<Program>();
         await TestIdentity.EnsureRolesAsync(factory);
-        using var client = CreateClient(factory);
+        using var client = TestBrowser.CreateClient(factory);
         var email = TestIdentity.UniqueEmail();
 
         try
         {
-            var first = await PostFormAsync(client, "/register", RegisterFields(email));
+            var first = await TestBrowser.PostFormAsync(client, "/register", RegisterFields(email));
             Assert.Equal(HttpStatusCode.Redirect, first.StatusCode);
 
-            var second = await PostFormAsync(client, "/register", RegisterFields(email));
+            var second = await TestBrowser.PostFormAsync(client, "/register", RegisterFields(email));
 
             Assert.Equal(HttpStatusCode.OK, second.StatusCode);
             Assert.Contains("already taken", await second.Content.ReadAsStringAsync());
@@ -73,13 +72,13 @@ public class AccountTests
     public async Task Login_with_valid_credentials_signs_in()
     {
         using var factory = new WebApplicationFactory<Program>();
-        using var client = CreateClient(factory);
+        using var client = TestBrowser.CreateClient(factory);
         var email = TestIdentity.UniqueEmail();
         await TestIdentity.CreateUserAsync(factory, email);
 
         try
         {
-            var response = await PostFormAsync(client, "/login", LoginFields(email, TestIdentity.Password));
+            var response = await TestBrowser.PostFormAsync(client, "/login", LoginFields(email, TestIdentity.Password));
 
             Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
             Assert.Contains(email, await client.GetStringAsync("/"));
@@ -94,13 +93,13 @@ public class AccountTests
     public async Task Login_with_wrong_password_is_rejected()
     {
         using var factory = new WebApplicationFactory<Program>();
-        using var client = CreateClient(factory);
+        using var client = TestBrowser.CreateClient(factory);
         var email = TestIdentity.UniqueEmail();
         await TestIdentity.CreateUserAsync(factory, email);
 
         try
         {
-            var response = await PostFormAsync(client, "/login", LoginFields(email, "WrongPassword123!"));
+            var response = await TestBrowser.PostFormAsync(client, "/login", LoginFields(email, "WrongPassword123!"));
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Contains("Invalid login attempt", await response.Content.ReadAsStringAsync());
@@ -116,13 +115,13 @@ public class AccountTests
     public async Task Login_is_rejected_for_an_inactive_user()
     {
         using var factory = new WebApplicationFactory<Program>();
-        using var client = CreateClient(factory);
+        using var client = TestBrowser.CreateClient(factory);
         var email = TestIdentity.UniqueEmail();
         await TestIdentity.CreateUserAsync(factory, email, isActive: false);
 
         try
         {
-            var response = await PostFormAsync(client, "/login", LoginFields(email, TestIdentity.Password));
+            var response = await TestBrowser.PostFormAsync(client, "/login", LoginFields(email, TestIdentity.Password));
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Contains("disabled", await response.Content.ReadAsStringAsync());
@@ -138,17 +137,17 @@ public class AccountTests
     public async Task Logout_clears_the_session()
     {
         using var factory = new WebApplicationFactory<Program>();
-        using var client = CreateClient(factory);
+        using var client = TestBrowser.CreateClient(factory);
         var email = TestIdentity.UniqueEmail();
         await TestIdentity.CreateUserAsync(factory, email);
 
         try
         {
-            await PostFormAsync(client, "/login", LoginFields(email, TestIdentity.Password));
+            await TestBrowser.PostFormAsync(client, "/login", LoginFields(email, TestIdentity.Password));
             Assert.Contains(email, await client.GetStringAsync("/"));
 
             var home = await client.GetStringAsync("/");
-            var antiforgeryToken = ExtractAntiforgeryToken(home);
+            var antiforgeryToken = TestBrowser.ExtractAntiforgeryToken(home);
             using var content = new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["__RequestVerificationToken"] = antiforgeryToken
@@ -165,9 +164,6 @@ public class AccountTests
         }
     }
 
-    private static HttpClient CreateClient(WebApplicationFactory<Program> factory) =>
-        factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
-
     private static Dictionary<string, string> RegisterFields(string email) => new()
     {
         ["_handler"] = "register",
@@ -183,25 +179,4 @@ public class AccountTests
         ["Input.Email"] = email,
         ["Input.Password"] = password
     };
-
-    /// <summary>
-    /// Posts a form like a browser: fetch the page, take its antiforgery token, then post.
-    /// </summary>
-    private static async Task<HttpResponseMessage> PostFormAsync(
-        HttpClient client, string path, Dictionary<string, string> fields)
-    {
-        var page = await client.GetStringAsync(path);
-        fields["__RequestVerificationToken"] = ExtractAntiforgeryToken(page);
-
-        using var content = new FormUrlEncodedContent(fields);
-        return await client.PostAsync(path, content);
-    }
-
-    internal static string ExtractAntiforgeryToken(string html)
-    {
-        var input = Regex.Match(html, "<input[^>]*__RequestVerificationToken[^>]*>").Value;
-        var token = Regex.Match(input, "value=\"([^\"]+)\"").Groups[1].Value;
-        Assert.False(string.IsNullOrEmpty(token), "No antiforgery token found in the page.");
-        return token;
-    }
 }
