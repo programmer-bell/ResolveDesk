@@ -37,6 +37,8 @@ public static class TicketEndpoints
             policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
             policy.RequireRole(RoleNames.Admin);
         });
+        group.MapGet("/{id:guid}/comments", GetComments);
+        group.MapPost("/{id:guid}/comments", AddPublicComment);
         group.MapPost("/{id:guid}/status", ChangeStatus);
         group.MapGet("/{id:guid}/events", GetEvents).RequireAuthorization(policy =>
         {
@@ -78,6 +80,39 @@ public static class TicketEndpoints
         var events = await ticketService.GetEventsAsync(
             id, new TicketViewer(userId, true), cancellationToken);
         return events is null ? TypedResults.NotFound() : TypedResults.Ok(events);
+    }
+
+    private static async Task<IResult> GetComments(
+        Guid id,
+        ClaimsPrincipal user,
+        ITicketService ticketService,
+        CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var viewer = CreateViewer(user, userId);
+        var comments = await ticketService.GetCommentsAsync(id, viewer, cancellationToken);
+        return comments is null ? TypedResults.NotFound() : TypedResults.Ok(comments);
+    }
+
+    private static async Task<IResult> AddPublicComment(
+        Guid id,
+        AddCommentRequest request,
+        ClaimsPrincipal user,
+        ITicketService ticketService,
+        CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var result = await ticketService.AddPublicCommentAsync(
+            id, CreateActor(user, userId), request.Body, cancellationToken);
+        return ActionFailure(result) ?? TypedResults.NoContent();
     }
 
     private static async Task<IResult> Claim(
@@ -218,4 +253,6 @@ public static class TicketEndpoints
     public sealed record AssignTicketRequest(Guid AssigneeId);
 
     public sealed record ChangeStatusRequest(TicketStatus Status);
+
+    public sealed record AddCommentRequest(string? Body);
 }

@@ -78,6 +78,11 @@ internal static class TestTickets
             .Where(ticket => ticket.CustomerId == customerId)
             .Select(ticket => ticket.Id)
             .ToListAsync();
+        var comments = await context.TicketComments
+            .Where(comment => ticketIds.Contains(comment.TicketId))
+            .ToListAsync();
+        context.TicketComments.RemoveRange(comments);
+
         var events = await context.TicketEvents
             .Where(ticketEvent => ticketIds.Contains(ticketEvent.TicketId))
             .ToListAsync();

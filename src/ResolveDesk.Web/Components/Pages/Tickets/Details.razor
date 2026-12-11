@@ -1,4 +1,5 @@
 @page "/tickets/{Id:guid}"
+@using System.ComponentModel.DataAnnotations
 @using Microsoft.AspNetCore.Components.Authorization
 @using ResolveDesk.Application.Users
 
@@ -6,6 +7,7 @@
 
 @inject ITicketService TicketService
 @inject IAgentManagement AgentManagement
+@inject NavigationManager NavigationManager
 
 <PageTitle>Ticket details</PageTitle>
 
@@ -104,6 +106,34 @@ else
         }
     }
 
+    <h2>Conversation</h2>
+    @if (comments.Count == 0)
+    {
+        <p>No public replies yet.</p>
+    }
+    else
+    {
+        @foreach (var comment in comments)
+        {
+            <article>
+                <p><strong>@comment.AuthorDisplayName</strong> · @comment.CreatedAt.ToString("u")</p>
+                <p>@comment.Body</p>
+            </article>
+        }
+    }
+
+    <EditForm Model="NewComment" FormName="add-public-comment" method="post" OnValidSubmit="AddPublicCommentAsync">
+        <DataAnnotationsValidator />
+        @if (commentErrors is not null)
+        {
+            <p role="alert">@commentErrors</p>
+        }
+        <label for="NewComment.Body">Reply</label>
+        <InputTextArea @bind-Value="NewComment.Body" id="NewComment.Body" rows="4" />
+        <ValidationMessage For="() => NewComment.Body" class="validation-message" />
+        <button type="submit">Add public reply</button>
+    </EditForm>
+
     @if (events.Count > 0)
     {
         <h2>History</h2>
@@ -133,8 +163,13 @@ else
     private TicketDetails? ticket;
     private IReadOnlyList<AgentSummary> agents = [];
     private IReadOnlyList<TicketEventDto> events = [];
+    private IReadOnlyList<TicketCommentDto> comments = [];
+    private string? commentErrors;
     private bool isAgent;
     private bool isAdmin;
+
+    [SupplyParameterFromForm]
+    private CommentInput NewComment { get; set; } = default!;
 
     [Parameter]
     public Guid Id { get; set; }
@@ -144,6 +179,11 @@ else
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        NewComment ??= new();
+    }
 
     protected override async Task OnParametersSetAsync()
     {
@@ -164,5 +204,37 @@ else
         events = canSeeAll
             ? await TicketService.GetEventsAsync(Id, new TicketViewer(userId, true), CancellationToken.None) ?? []
             : [];
+        comments = await TicketService.GetCommentsAsync(
+            Id, new TicketViewer(userId, canSeeAll), CancellationToken.None) ?? [];
+    }
+
+    private async Task AddPublicCommentAsync()
+    {
+        var authenticationState = await AuthenticationStateTask;
+        if (authenticationState.User.GetUserId() is not { } userId)
+        {
+            commentErrors = "You must be signed in.";
+            return;
+        }
+
+        var result = await TicketService.AddPublicCommentAsync(
+            Id,
+            new TicketActor(userId, isAgent, isAdmin),
+            NewComment.Body,
+            CancellationToken.None);
+        if (!result.Succeeded)
+        {
+            commentErrors = string.Join(" ", result.Errors);
+            return;
+        }
+
+        NavigationManager.NavigateTo($"/tickets/{Id}", forceLoad: true);
+    }
+
+    private sealed class CommentInput
+    {
+        [Required]
+        [StringLength(5000)]
+        public string Body { get; set; } = "";
     }
 }

@@ -38,6 +38,17 @@ public interface ITicketService
         Guid? actorId,
         CancellationToken cancellationToken);
 
+    Task<IReadOnlyList<TicketCommentDto>?> GetCommentsAsync(
+        Guid ticketId,
+        TicketViewer viewer,
+        CancellationToken cancellationToken);
+
+    Task<TicketActionResult> AddPublicCommentAsync(
+        Guid ticketId,
+        TicketActor actor,
+        string? body,
+        CancellationToken cancellationToken);
+
     Task<TicketActionResult> ChangeStatusAsync(
         Guid ticketId,
         TicketStatus targetStatus,
@@ -56,6 +67,14 @@ public sealed record TicketEventDto(
     TicketEventType Type,
     string? OldValue,
     string? NewValue,
+    DateTimeOffset CreatedAt);
+
+public sealed record TicketCommentDto(
+    Guid Id,
+    Guid AuthorId,
+    string AuthorDisplayName,
+    bool IsInternal,
+    string Body,
     DateTimeOffset CreatedAt);
 
 public enum TicketActionStatus

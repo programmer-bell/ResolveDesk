@@ -22,6 +22,8 @@ public sealed class ResolveDeskDbContext(DbContextOptions<ResolveDeskDbContext> 
 
     public DbSet<TicketEvent> TicketEvents => Set<TicketEvent>();
 
+    public DbSet<TicketComment> TicketComments => Set<TicketComment>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
