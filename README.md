@@ -13,6 +13,8 @@ docker compose up
 
 Open <http://localhost:8080>. Blazor rebuilds and restarts the app when you edit a file.
 
+On startup the app applies pending migrations and seeds the roles plus the first Admin from `ADMIN_EMAIL`, `ADMIN_PASSWORD` and `ADMIN_DISPLAY_NAME` in `.env`.
+
 ## Commands
 
 | What | Command |
@@ -27,7 +29,7 @@ Open <http://localhost:8080>. Blazor rebuilds and restarts the app when you edit
 
 ## Migrations
 
-The EF Core CLI is a local tool (`dotnet-tools.json`), never installed globally:
+The app migrates on startup. The EF Core CLI is a local tool (`dotnet-tools.json`), never installed globally, for creating migrations or updating the database by hand:
 
 ```bash
 docker compose run --rm web dotnet tool restore
