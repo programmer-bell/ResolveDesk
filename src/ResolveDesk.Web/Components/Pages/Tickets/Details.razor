@@ -1,9 +1,11 @@
 @page "/tickets/{Id:guid}"
 @using Microsoft.AspNetCore.Components.Authorization
+@using ResolveDesk.Application.Users
 
 @attribute [Authorize]
 
 @inject ITicketService TicketService
+@inject IAgentManagement AgentManagement
 
 <PageTitle>Ticket details</PageTitle>
 
@@ -44,6 +46,34 @@ else
 
     <h2>Description</h2>
     <p>@ticket.Description</p>
+
+    @if (Error is not null)
+    {
+        <p role="alert">@Error</p>
+    }
+
+    @if ((isAgent || isAdmin) && ticket.Status == TicketStatus.New)
+    {
+        <form action="/tickets/@Id/claim" method="post">
+            <AntiforgeryToken />
+            <button type="submit">Claim ticket</button>
+        </form>
+    }
+
+    @if (isAdmin && ticket.Status != TicketStatus.Closed)
+    {
+        <h2>Assign</h2>
+        <form action="/tickets/@Id/assign" method="post">
+            <AntiforgeryToken />
+            <select name="assigneeId">
+                @foreach (var agent in agents)
+                {
+                    <option value="@agent.Id">@agent.DisplayName</option>
+                }
+            </select>
+            <button type="submit">Assign</button>
+        </form>
+    }
 }
 
 <p>
@@ -52,9 +82,15 @@ else
 
 @code {
     private TicketDetails? ticket;
+    private IReadOnlyList<AgentSummary> agents = [];
+    private bool isAgent;
+    private bool isAdmin;
 
     [Parameter]
     public Guid Id { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Error { get; set; }
 
     [CascadingParameter]
     private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
@@ -67,8 +103,10 @@ else
             return;
         }
 
-        var canSeeAll = authenticationState.User.IsInRole(RoleNames.Agent)
-            || authenticationState.User.IsInRole(RoleNames.Admin);
+        isAgent = authenticationState.User.IsInRole(RoleNames.Agent);
+        isAdmin = authenticationState.User.IsInRole(RoleNames.Admin);
+        var canSeeAll = isAgent || isAdmin;
+        agents = isAdmin ? await AgentManagement.ListAgentsAsync(CancellationToken.None) : [];
         ticket = await TicketService.GetTicketAsync(
             Id,
             new TicketViewer(userId, canSeeAll),

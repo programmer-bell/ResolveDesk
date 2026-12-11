@@ -16,7 +16,7 @@ partial class ResolveDeskDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261211152212_AddTickets";
+    public override string LastMigrationId => "20261211155020_AddTicketConcurrency";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -350,6 +350,12 @@ partial class ResolveDeskDbContextModelSnapshot : ModelSnapshot
                 b.Property<DateTimeOffset?>("ResponseBreachedAt")
                     .HasColumnType("timestamp with time zone")
                     .HasColumnName("response_breached_at");
+
+                b.Property<uint>("RowVersion")
+                    .IsConcurrencyToken()
+                    .ValueGeneratedOnAddOrUpdate()
+                    .HasColumnType("xid")
+                    .HasColumnName("xmin");
 
                 b.Property<short>("Status")
                     .HasColumnType("smallint")

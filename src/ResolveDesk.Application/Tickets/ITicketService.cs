@@ -21,6 +21,39 @@ public interface ITicketService
         Guid ticketId,
         TicketViewer viewer,
         CancellationToken cancellationToken);
+
+    Task<TicketActionResult> ClaimTicketAsync(
+        Guid ticketId,
+        TicketActor actor,
+        CancellationToken cancellationToken);
+
+    Task<TicketActionResult> AssignTicketAsync(
+        Guid ticketId,
+        Guid assigneeId,
+        TicketActor actor,
+        CancellationToken cancellationToken);
+}
+
+public enum TicketActionStatus
+{
+    Success,
+    NotFound,
+    Forbidden,
+    InvalidTransition,
+    ValidationFailed,
+    Conflict
+}
+
+public sealed record TicketActionResult(
+    TicketActionStatus Status,
+    IReadOnlyList<string> Errors)
+{
+    public bool Succeeded => Status == TicketActionStatus.Success;
+
+    public static TicketActionResult Success() => new(TicketActionStatus.Success, []);
+
+    public static TicketActionResult Failure(TicketActionStatus status, string error) =>
+        new(status, [error]);
 }
 
 /// <summary>

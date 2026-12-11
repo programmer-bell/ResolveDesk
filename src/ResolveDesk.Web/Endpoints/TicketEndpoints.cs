@@ -27,9 +27,67 @@ public static class TicketEndpoints
 
         group.MapGet("", ListTickets);
         group.MapGet("/{id:guid}", GetTicket);
+        group.MapPost("/{id:guid}/claim", Claim).RequireAuthorization(policy =>
+        {
+            policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
+            policy.RequireRole(RoleNames.Agent, RoleNames.Admin);
+        });
+        group.MapPut("/{id:guid}/assignee", Assign).RequireAuthorization(policy =>
+        {
+            policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
+            policy.RequireRole(RoleNames.Admin);
+        });
 
         return endpoints;
     }
+
+    private static async Task<IResult> Claim(
+        Guid id,
+        ClaimsPrincipal user,
+        ITicketService ticketService,
+        CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var result = await ticketService.ClaimTicketAsync(id, CreateActor(user, userId), cancellationToken);
+        return ActionFailure(result) ?? TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> Assign(
+        Guid id,
+        AssignTicketRequest request,
+        ClaimsPrincipal user,
+        ITicketService ticketService,
+        CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var result = await ticketService.AssignTicketAsync(
+            id, request.AssigneeId, CreateActor(user, userId), cancellationToken);
+        return ActionFailure(result) ?? TypedResults.NoContent();
+    }
+
+    private static IResult? ActionFailure(TicketActionResult result) =>
+        result.Status switch
+        {
+            TicketActionStatus.Success => null,
+            TicketActionStatus.NotFound => TypedResults.NotFound(),
+            TicketActionStatus.Forbidden => TypedResults.Forbid(),
+            TicketActionStatus.ValidationFailed => TypedResults.ValidationProblem(
+                new Dictionary<string, string[]> { ["ticket"] = result.Errors.ToArray() }),
+            TicketActionStatus.InvalidTransition or TicketActionStatus.Conflict =>
+                TypedResults.Conflict(new { errors = result.Errors }),
+            _ => TypedResults.Problem()
+        };
+
+    private static TicketActor CreateActor(ClaimsPrincipal user, Guid userId) =>
+        new(userId, user.IsInRole(RoleNames.Agent), user.IsInRole(RoleNames.Admin));
 
     private static async Task<IResult> ListTickets(
         string? search,
@@ -117,4 +175,6 @@ public static class TicketEndpoints
         string Title,
         TicketStatus Status,
         Priority Priority);
+
+    public sealed record AssignTicketRequest(Guid AssigneeId);
 }
