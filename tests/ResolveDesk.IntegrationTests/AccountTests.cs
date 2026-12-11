@@ -12,15 +12,13 @@ namespace ResolveDesk.IntegrationTests;
 
 public class AccountTests
 {
-    private const string Password = "Password123!";
-
     [Fact]
     public async Task Register_creates_a_customer_and_signs_in()
     {
         using var factory = new WebApplicationFactory<Program>();
-        await EnsureRolesAsync(factory);
+        await TestIdentity.EnsureRolesAsync(factory);
         using var client = CreateClient(factory);
-        var email = UniqueEmail();
+        var email = TestIdentity.UniqueEmail();
 
         try
         {
@@ -38,7 +36,7 @@ public class AccountTests
         }
         finally
         {
-            await DeleteUserAsync(factory, email);
+            await TestIdentity.DeleteUserAsync(factory, email);
         }
     }
 
@@ -46,9 +44,9 @@ public class AccountTests
     public async Task Register_rejects_an_email_that_is_already_taken()
     {
         using var factory = new WebApplicationFactory<Program>();
-        await EnsureRolesAsync(factory);
+        await TestIdentity.EnsureRolesAsync(factory);
         using var client = CreateClient(factory);
-        var email = UniqueEmail();
+        var email = TestIdentity.UniqueEmail();
 
         try
         {
@@ -67,7 +65,7 @@ public class AccountTests
         }
         finally
         {
-            await DeleteUserAsync(factory, email);
+            await TestIdentity.DeleteUserAsync(factory, email);
         }
     }
 
@@ -76,19 +74,19 @@ public class AccountTests
     {
         using var factory = new WebApplicationFactory<Program>();
         using var client = CreateClient(factory);
-        var email = UniqueEmail();
-        await CreateUserAsync(factory, email);
+        var email = TestIdentity.UniqueEmail();
+        await TestIdentity.CreateUserAsync(factory, email);
 
         try
         {
-            var response = await PostFormAsync(client, "/login", LoginFields(email, Password));
+            var response = await PostFormAsync(client, "/login", LoginFields(email, TestIdentity.Password));
 
             Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
             Assert.Contains(email, await client.GetStringAsync("/"));
         }
         finally
         {
-            await DeleteUserAsync(factory, email);
+            await TestIdentity.DeleteUserAsync(factory, email);
         }
     }
 
@@ -97,8 +95,8 @@ public class AccountTests
     {
         using var factory = new WebApplicationFactory<Program>();
         using var client = CreateClient(factory);
-        var email = UniqueEmail();
-        await CreateUserAsync(factory, email);
+        var email = TestIdentity.UniqueEmail();
+        await TestIdentity.CreateUserAsync(factory, email);
 
         try
         {
@@ -110,7 +108,7 @@ public class AccountTests
         }
         finally
         {
-            await DeleteUserAsync(factory, email);
+            await TestIdentity.DeleteUserAsync(factory, email);
         }
     }
 
@@ -119,12 +117,12 @@ public class AccountTests
     {
         using var factory = new WebApplicationFactory<Program>();
         using var client = CreateClient(factory);
-        var email = UniqueEmail();
-        await CreateUserAsync(factory, email, isActive: false);
+        var email = TestIdentity.UniqueEmail();
+        await TestIdentity.CreateUserAsync(factory, email, isActive: false);
 
         try
         {
-            var response = await PostFormAsync(client, "/login", LoginFields(email, Password));
+            var response = await PostFormAsync(client, "/login", LoginFields(email, TestIdentity.Password));
 
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.Contains("disabled", await response.Content.ReadAsStringAsync());
@@ -132,7 +130,7 @@ public class AccountTests
         }
         finally
         {
-            await DeleteUserAsync(factory, email);
+            await TestIdentity.DeleteUserAsync(factory, email);
         }
     }
 
@@ -141,12 +139,12 @@ public class AccountTests
     {
         using var factory = new WebApplicationFactory<Program>();
         using var client = CreateClient(factory);
-        var email = UniqueEmail();
-        await CreateUserAsync(factory, email);
+        var email = TestIdentity.UniqueEmail();
+        await TestIdentity.CreateUserAsync(factory, email);
 
         try
         {
-            await PostFormAsync(client, "/login", LoginFields(email, Password));
+            await PostFormAsync(client, "/login", LoginFields(email, TestIdentity.Password));
             Assert.Contains(email, await client.GetStringAsync("/"));
 
             var home = await client.GetStringAsync("/");
@@ -163,22 +161,20 @@ public class AccountTests
         }
         finally
         {
-            await DeleteUserAsync(factory, email);
+            await TestIdentity.DeleteUserAsync(factory, email);
         }
     }
 
     private static HttpClient CreateClient(WebApplicationFactory<Program> factory) =>
         factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
 
-    private static string UniqueEmail() => $"user-{Guid.NewGuid():N}@example.com";
-
     private static Dictionary<string, string> RegisterFields(string email) => new()
     {
         ["_handler"] = "register",
         ["Input.DisplayName"] = "Test User",
         ["Input.Email"] = email,
-        ["Input.Password"] = Password,
-        ["Input.ConfirmPassword"] = Password
+        ["Input.Password"] = TestIdentity.Password,
+        ["Input.ConfirmPassword"] = TestIdentity.Password
     };
 
     private static Dictionary<string, string> LoginFields(string email, string password) => new()
@@ -201,62 +197,11 @@ public class AccountTests
         return await client.PostAsync(path, content);
     }
 
-    private static string ExtractAntiforgeryToken(string html)
+    internal static string ExtractAntiforgeryToken(string html)
     {
         var input = Regex.Match(html, "<input[^>]*__RequestVerificationToken[^>]*>").Value;
         var token = Regex.Match(input, "value=\"([^\"]+)\"").Groups[1].Value;
         Assert.False(string.IsNullOrEmpty(token), "No antiforgery token found in the page.");
         return token;
-    }
-
-    private static async Task EnsureRolesAsync(WebApplicationFactory<Program> factory)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
-
-        foreach (var roleName in new[] { RoleNames.Customer, RoleNames.Agent, RoleNames.Admin })
-        {
-            if (await roleManager.RoleExistsAsync(roleName))
-            {
-                continue;
-            }
-
-            var result = await roleManager.CreateAsync(new IdentityRole<Guid>(roleName) { Id = Guid.CreateVersion7() });
-            if (!result.Succeeded && !await roleManager.RoleExistsAsync(roleName))
-            {
-                throw new InvalidOperationException(
-                    $"Could not create role {roleName}: {string.Join(", ", result.Errors.Select(error => error.Description))}");
-            }
-        }
-    }
-
-    private static async Task CreateUserAsync(WebApplicationFactory<Program> factory, string email, bool isActive = true)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var user = new ApplicationUser
-        {
-            Id = Guid.CreateVersion7(),
-            UserName = email,
-            Email = email,
-            EmailConfirmed = true,
-            DisplayName = "Test User",
-            IsActive = isActive,
-            CreatedAt = DateTimeOffset.UtcNow
-        };
-
-        var result = await userManager.CreateAsync(user, Password);
-        Assert.True(result.Succeeded, string.Join(", ", result.Errors.Select(error => error.Description)));
-    }
-
-    private static async Task DeleteUserAsync(WebApplicationFactory<Program> factory, string email)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        var user = await userManager.FindByEmailAsync(email);
-        if (user is not null)
-        {
-            await userManager.DeleteAsync(user);
-        }
     }
 }
