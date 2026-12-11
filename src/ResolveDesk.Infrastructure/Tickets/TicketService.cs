@@ -271,6 +271,49 @@ public sealed class TicketService(
         return await SaveAsync(context, cancellationToken);
     }
 
+    public async Task ReleaseAssigneeAsync(
+        Guid agentId,
+        Guid? actorId,
+        CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        var activeStatuses = new[]
+        {
+            TicketStatus.Assigned, TicketStatus.InProgress, TicketStatus.WaitingOnCustomer
+        };
+        var tickets = await context.Tickets
+            .Where(ticket => ticket.AssigneeId == agentId && activeStatuses.Contains(ticket.Status))
+            .ToListAsync(cancellationToken);
+        if (tickets.Count == 0)
+        {
+            return;
+        }
+
+        var now = timeProvider.GetUtcNow();
+        foreach (var ticket in tickets)
+        {
+            var oldStatus = ticket.Status;
+            var oldAssignee = ticket.AssigneeId?.ToString();
+            ticket.Status = TicketStatus.New;
+            ticket.AssigneeId = null;
+            ticket.UpdatedAt = now;
+            ticket.PausedAt = null;
+
+            context.TicketEvents.Add(NewEvent(
+                ticket.Id, actorId, TicketEventType.Assigned, oldAssignee, null, now));
+            context.TicketEvents.Add(NewEvent(
+                ticket.Id,
+                actorId,
+                TicketEventType.StatusChanged,
+                oldStatus.ToString(),
+                nameof(TicketStatus.New),
+                now));
+        }
+
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
     public async Task<TicketActionResult> ChangeStatusAsync(
         Guid ticketId,
         TicketStatus targetStatus,

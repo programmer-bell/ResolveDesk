@@ -1,10 +1,14 @@
 using Microsoft.AspNetCore.Identity;
+using ResolveDesk.Application.Tickets;
 using ResolveDesk.Application.Users;
 using ResolveDesk.Domain.Users;
 
 namespace ResolveDesk.Infrastructure.Identity;
 
-public sealed class AgentManagement(UserManager<ApplicationUser> userManager, TimeProvider timeProvider)
+public sealed class AgentManagement(
+    UserManager<ApplicationUser> userManager,
+    TimeProvider timeProvider,
+    ITicketService ticketService)
     : IAgentManagement
 {
     public async Task<IReadOnlyList<AgentSummary>> ListAgentsAsync(CancellationToken cancellationToken)
@@ -64,7 +68,7 @@ public sealed class AgentManagement(UserManager<ApplicationUser> userManager, Ti
             return AgentResult.NotFound();
         }
 
-        return await UpdateAsync(agent, request.DisplayName, request.IsActive);
+        return await UpdateAsync(agent, request.DisplayName, request.IsActive, cancellationToken);
     }
 
     public async Task<AgentResult> ToggleActiveAsync(Guid agentId, CancellationToken cancellationToken)
@@ -75,16 +79,18 @@ public sealed class AgentManagement(UserManager<ApplicationUser> userManager, Ti
             return AgentResult.NotFound();
         }
 
-        return await UpdateAsync(agent, agent.DisplayName, !agent.IsActive);
+        return await UpdateAsync(agent, agent.DisplayName, !agent.IsActive, cancellationToken);
     }
 
-    private async Task<AgentResult> UpdateAsync(ApplicationUser agent, string displayName, bool isActive)
+    private async Task<AgentResult> UpdateAsync(
+        ApplicationUser agent, string displayName, bool isActive, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(displayName) || displayName.Length > 100)
         {
             return AgentResult.ValidationFailure(["The display name must be 1 to 100 characters long."]);
         }
 
+        var wasActive = agent.IsActive;
         agent.DisplayName = displayName;
         agent.IsActive = isActive;
         if (!isActive)
@@ -97,6 +103,12 @@ public sealed class AgentManagement(UserManager<ApplicationUser> userManager, Ti
         if (!updateResult.Succeeded)
         {
             return AgentResult.ValidationFailure(updateResult.Errors.Select(error => error.Description).ToArray());
+        }
+
+        if (wasActive && !isActive)
+        {
+            // Deactivating an agent returns unfinished work to the shared queue.
+            await ticketService.ReleaseAssigneeAsync(agent.Id, actorId: null, cancellationToken);
         }
 
         return AgentResult.Success(agent.Id);

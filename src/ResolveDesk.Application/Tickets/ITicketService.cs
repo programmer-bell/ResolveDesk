@@ -33,6 +33,11 @@ public interface ITicketService
         TicketActor actor,
         CancellationToken cancellationToken);
 
+    Task ReleaseAssigneeAsync(
+        Guid agentId,
+        Guid? actorId,
+        CancellationToken cancellationToken);
+
     Task<TicketActionResult> ChangeStatusAsync(
         Guid ticketId,
         TicketStatus targetStatus,
