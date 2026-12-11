@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using ResolveDesk.Infrastructure;
+using ResolveDesk.Infrastructure.Persistence;
 using ResolveDesk.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -8,10 +9,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddHealthChecks();
-
-var connectionString = builder.Configuration.GetConnectionString("Default")
-    ?? throw new InvalidOperationException("Connection string 'Default' is missing. Set ConnectionStrings__Default.");
-builder.Services.AddInfrastructure(connectionString);
+builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
 
@@ -42,6 +40,13 @@ app.MapHealthChecks("/health/ready", new HealthCheckOptions
 app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
+// Migrate and seed on startup. Tests and tools turn this off with Database__SeedOnStartup=false.
+if (app.Configuration.GetValue("Database:SeedOnStartup", true))
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<DatabaseSeeder>().SeedAsync(CancellationToken.None);
+}
 
 app.Run();
 
