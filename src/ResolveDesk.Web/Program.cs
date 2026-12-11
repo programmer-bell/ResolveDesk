@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
+using ResolveDesk.Application.Users;
+using ResolveDesk.Domain.Users;
 using ResolveDesk.Infrastructure;
 using ResolveDesk.Infrastructure.Identity;
 using ResolveDesk.Infrastructure.Persistence;
@@ -23,7 +25,11 @@ builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
     .AddIdentityCookies();
 builder.Services.AddAuthorization();
-builder.Services.ConfigureApplicationCookie(options => options.LoginPath = "/login");
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.LoginPath = "/login";
+    options.AccessDeniedPath = "/access-denied";
+});
 builder.Services.AddScoped<RedirectManager>();
 
 builder.Services.AddRateLimiter(options =>
@@ -66,7 +72,11 @@ if (!app.Environment.IsDevelopment())
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
-app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+// The UI wants a friendly not-found page. API errors keep their own status code:
+// re-executing a PUT as a GET would turn a 404 into 405.
+app.UseWhen(
+    context => !context.Request.Path.StartsWithSegments("/api"),
+    branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
 app.UseHttpsRedirection();
 app.UseAntiforgery();
 app.UseRateLimiter();
@@ -90,6 +100,7 @@ app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
 app.MapAuthEndpoints();
+app.MapUserEndpoints();
 
 // POST only: a GET logout would let any link or image log the user out.
 app.MapPost("/logout", [RequireAntiforgeryToken] async (SignInManager<ApplicationUser> signInManager) =>
@@ -97,6 +108,17 @@ app.MapPost("/logout", [RequireAntiforgeryToken] async (SignInManager<Applicatio
     await signInManager.SignOutAsync();
     return TypedResults.LocalRedirect("/");
 });
+
+// Used by the admin page's per-row buttons; the page itself is cookie-authenticated.
+app.MapPost("/admin/agents/{id:guid}/toggle", [RequireAntiforgeryToken] async (
+        Guid id, IAgentManagement agentManagement, CancellationToken cancellationToken) =>
+    {
+        var result = await agentManagement.ToggleActiveAsync(id, cancellationToken);
+        return result.Status == AgentResultStatus.NotFound
+            ? Results.NotFound()
+            : Results.LocalRedirect("/admin/agents");
+    })
+    .RequireAuthorization(policy => policy.RequireRole(RoleNames.Admin));
 
 // Migrate and seed on startup. Tests and tools turn this off with Database__SeedOnStartup=false.
 if (app.Configuration.GetValue("Database:SeedOnStartup", true))

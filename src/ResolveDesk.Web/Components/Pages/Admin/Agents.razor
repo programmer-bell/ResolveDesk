@@ -1,0 +1,120 @@
+@page "/admin/agents"
+@using System.ComponentModel.DataAnnotations
+@using ResolveDesk.Application.Users
+
+@attribute [Authorize(Roles = RoleNames.Admin)]
+
+@inject IAgentManagement AgentManagement
+@inject NavigationManager NavigationManager
+
+<PageTitle>Manage agents</PageTitle>
+
+<h1>Manage agents</h1>
+
+<table>
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Email</th>
+            <th>Status</th>
+            <th></th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (var agent in agents)
+        {
+            <tr>
+                <td>@agent.DisplayName</td>
+                <td>@agent.Email</td>
+                <td>@(agent.IsActive ? "Active" : "Inactive")</td>
+                <td>
+                    <form action="/admin/agents/@agent.Id/toggle" method="post">
+                        <AntiforgeryToken />
+                        <button type="submit">@(agent.IsActive ? "Deactivate" : "Activate")</button>
+                    </form>
+                </td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<h2>Create agent</h2>
+
+<EditForm Model="NewAgent" FormName="create-agent" method="post" OnValidSubmit="CreateAgentAsync">
+    <DataAnnotationsValidator />
+
+    @if (createErrors is not null)
+    {
+        <ul role="alert">
+            @foreach (var error in createErrors)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    }
+
+    <div>
+        <label for="NewAgent.DisplayName">Display name</label>
+        <InputText @bind-Value="NewAgent.DisplayName" id="NewAgent.DisplayName" />
+        <ValidationMessage For="() => NewAgent.DisplayName" class="validation-message" />
+    </div>
+
+    <div>
+        <label for="NewAgent.Email">Email</label>
+        <InputText @bind-Value="NewAgent.Email" id="NewAgent.Email" />
+        <ValidationMessage For="() => NewAgent.Email" class="validation-message" />
+    </div>
+
+    <div>
+        <label for="NewAgent.Password">Password</label>
+        <InputText type="password" @bind-Value="NewAgent.Password" id="NewAgent.Password" />
+        <ValidationMessage For="() => NewAgent.Password" class="validation-message" />
+    </div>
+
+    <button type="submit">Create agent</button>
+</EditForm>
+
+@code {
+    private IReadOnlyList<AgentSummary> agents = [];
+    private IReadOnlyList<string>? createErrors;
+
+    [SupplyParameterFromForm]
+    private CreateAgentInput NewAgent { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        NewAgent ??= new();
+        agents = await AgentManagement.ListAgentsAsync(CancellationToken.None);
+    }
+
+    private async Task CreateAgentAsync()
+    {
+        var result = await AgentManagement.CreateAgentAsync(
+            new CreateAgentRequest(NewAgent.Email, NewAgent.Password, NewAgent.DisplayName), CancellationToken.None);
+
+        if (!result.Succeeded)
+        {
+            createErrors = result.Errors;
+            return;
+        }
+
+        // Post/Redirect/Get: reload the list instead of re-posting on refresh.
+        NavigationManager.NavigateTo("/admin/agents", forceLoad: true);
+    }
+
+    private sealed class CreateAgentInput
+    {
+        [Required]
+        [StringLength(100)]
+        public string DisplayName { get; set; } = "";
+
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = "";
+
+        [Required]
+        [StringLength(100, MinimumLength = 6)]
+        [DataType(DataType.Password)]
+        public string Password { get; set; } = "";
+    }
+}

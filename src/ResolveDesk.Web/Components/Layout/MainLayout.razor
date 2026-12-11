@@ -5,6 +5,9 @@
 
     <AuthorizeView>
         <Authorized>
+            <AuthorizeView Roles="@RoleNames.Admin" Context="adminContext">
+                <a href="/admin/agents">Agents</a>
+            </AuthorizeView>
             <span>@context.User.Identity?.Name</span>
             <form action="/logout" method="post">
                 <AntiforgeryToken />
