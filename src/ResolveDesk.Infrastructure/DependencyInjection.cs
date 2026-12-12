@@ -10,12 +10,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using ResolveDesk.Application.Categories;
+using ResolveDesk.Application.Sla;
 using ResolveDesk.Application.Tickets;
 using ResolveDesk.Application.Users;
 using ResolveDesk.Infrastructure.Authentication;
 using ResolveDesk.Infrastructure.Categories;
 using ResolveDesk.Infrastructure.Identity;
 using ResolveDesk.Infrastructure.Persistence;
+using ResolveDesk.Infrastructure.Sla;
 using ResolveDesk.Infrastructure.Tickets;
 using StackExchange.Redis;
 
@@ -95,6 +97,7 @@ public static class DependencyInjection
         services.AddScoped<ICategoryQueries, CategoryQueries>();
         services.AddScoped<ICategoryManagement, CategoryManagement>();
         services.AddScoped<ITicketService, TicketService>();
+        services.AddScoped<ISlaJobs, SlaJobs>();
 
         return services;
     }

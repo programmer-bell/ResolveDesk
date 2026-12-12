@@ -356,11 +356,7 @@ public sealed class TicketService(
             var oldStatus = ticket.Status;
             ticket.Status = TicketStatus.InProgress;
             ticket.UpdatedAt = now;
-            if (ticket.PausedAt is { } pausedAt)
-            {
-                ticket.PausedSeconds += (long)(now - pausedAt).TotalSeconds;
-                ticket.PausedAt = null;
-            }
+            ticket.Resume(now);
 
             context.TicketEvents.Add(NewEvent(
                 ticket.Id,
@@ -441,7 +437,7 @@ public sealed class TicketService(
             ticket.Status = TicketStatus.New;
             ticket.AssigneeId = null;
             ticket.UpdatedAt = now;
-            ticket.PausedAt = null;
+            ticket.Resume(now);
 
             context.TicketEvents.Add(NewEvent(
                 ticket.Id, actorId, TicketEventType.Assigned, oldAssignee, null, now));
@@ -500,19 +496,22 @@ public sealed class TicketService(
         switch (transition.Value)
         {
             case TicketTransition.WaitOnCustomer:
-                ticket.PausedAt = now;
+                ticket.Pause(now);
+                break;
+            case TicketTransition.Resume:
+                ticket.Resume(now);
                 break;
             case TicketTransition.Resolve:
                 ticket.ResolvedAt = now;
-                ticket.PausedAt = now;
+                ticket.Pause(now);
                 break;
             case TicketTransition.Reopen:
                 ticket.ResolvedAt = null;
-                ticket.PausedAt = null;
+                ticket.Resume(now);
                 break;
             case TicketTransition.Close:
                 ticket.ClosedAt = now;
-                ticket.PausedAt = now;
+                ticket.Pause(now);
                 break;
         }
 
@@ -524,6 +523,57 @@ public sealed class TicketService(
             TicketEventType.StatusChanged,
             oldStatus.ToString(),
             targetStatus.ToString(),
+            now));
+
+        return await SaveAsync(context, cancellationToken);
+    }
+
+    public async Task<TicketActionResult> ChangePriorityAsync(
+        Guid ticketId,
+        Priority priority,
+        TicketActor actor,
+        CancellationToken cancellationToken)
+    {
+        if (!Enum.IsDefined(priority))
+        {
+            return TicketActionResult.Failure(TicketActionStatus.ValidationFailed, "Choose a valid priority.");
+        }
+
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var ticket = await context.Tickets.SingleOrDefaultAsync(
+            candidate => candidate.Id == ticketId, cancellationToken);
+        if (ticket is null)
+        {
+            return TicketActionResult.Failure(TicketActionStatus.NotFound, "The ticket was not found.");
+        }
+
+        var now = timeProvider.GetUtcNow();
+        if (!TicketWorkflow.CanChangePriority(ticket, actor))
+        {
+            return TicketActionResult.Failure(
+                TicketActionStatus.Forbidden,
+                "Only the assignee or an admin can change priority.");
+        }
+
+        var policy = await context.SlaPolicies
+            .AsNoTracking()
+            .SingleOrDefaultAsync(candidate => candidate.Priority == priority, cancellationToken);
+        if (policy is null)
+        {
+            return TicketActionResult.Failure(
+                TicketActionStatus.ValidationFailed,
+                "There is no SLA policy for that priority.");
+        }
+
+        var oldPriority = ticket.Priority;
+        ticket.ChangePriority(priority, policy, now);
+        ticket.UpdatedAt = now;
+        context.TicketEvents.Add(NewEvent(
+            ticket.Id,
+            actor.UserId,
+            TicketEventType.PriorityChanged,
+            oldPriority.ToString(),
+            priority.ToString(),
             now));
 
         return await SaveAsync(context, cancellationToken);

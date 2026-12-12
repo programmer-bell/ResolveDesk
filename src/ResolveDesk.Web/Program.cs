@@ -13,6 +13,7 @@ using ResolveDesk.Infrastructure;
 using ResolveDesk.Infrastructure.Identity;
 using ResolveDesk.Infrastructure.Persistence;
 using ResolveDesk.Web;
+using ResolveDesk.Web.BackgroundServices;
 using ResolveDesk.Web.Components;
 using ResolveDesk.Web.Components.Account;
 using ResolveDesk.Web.Endpoints;
@@ -25,6 +26,7 @@ builder.Services.AddRazorComponents()
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddHealthChecks();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHostedService<SlaBackgroundService>();
 
 // Cookie authentication for the UI. The API will use bearer tokens (docs/ARCHITECTURE.md).
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
@@ -143,6 +145,24 @@ app.MapPost("/tickets/{id:guid}/status", [RequireAntiforgeryToken] async (
             : Results.LocalRedirect(ErrorUrl(id, result));
     })
     .RequireAuthorization();
+
+// Cookie-authenticated priority change from the ticket detail page.
+app.MapPost("/tickets/{id:guid}/priority", [RequireAntiforgeryToken] async (
+        Guid id, Priority priority, ClaimsPrincipal user, ITicketService ticketService,
+        CancellationToken cancellationToken) =>
+    {
+        var actor = CreateTicketActor(user);
+        if (actor is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await ticketService.ChangePriorityAsync(id, priority, actor, cancellationToken);
+        return result.Succeeded
+            ? Results.LocalRedirect($"/tickets/{id}")
+            : Results.LocalRedirect(ErrorUrl(id, result));
+    })
+    .RequireAuthorization(policy => policy.RequireRole(RoleNames.Agent, RoleNames.Admin));
 
 // Used by the admin categories page; the page itself is cookie-authenticated.
 app.MapPost("/admin/categories/{id:guid}/toggle", [RequireAntiforgeryToken] async (

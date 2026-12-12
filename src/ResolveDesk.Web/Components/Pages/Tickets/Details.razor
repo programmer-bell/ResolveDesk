@@ -77,6 +77,21 @@ else
         </form>
     }
 
+    @if ((isAgent || isAdmin) && ticket.Status != TicketStatus.Closed)
+    {
+        <h2>Priority</h2>
+        <form action="/tickets/@Id/priority" method="post">
+            <AntiforgeryToken />
+            <select name="priority">
+                @foreach (var value in Enum.GetValues<Priority>())
+                {
+                    <option value="@value" selected="@(value == ticket.Priority ? "selected" : null)">@value</option>
+                }
+            </select>
+            <button type="submit">Change priority</button>
+        </form>
+    }
+
     <h2>Actions</h2>
     @if (isAgent || isAdmin)
     {
