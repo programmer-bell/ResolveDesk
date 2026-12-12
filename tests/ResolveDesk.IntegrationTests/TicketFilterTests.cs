@@ -77,6 +77,14 @@ public class TicketFilterTests
 
             var noMatch = await GetListAsync(client, "?search=printer&status=Closed");
             Assert.Empty(noMatch.Items);
+
+            var wildcard = await GetListAsync(client, "?search=%25");
+            Assert.Empty(wildcard.Items);
+            Assert.Equal(0, wildcard.TotalCount);
+
+            var beyondLastPage = await GetListAsync(client, "?page=999999999&pageSize=20");
+            Assert.Empty(beyondLastPage.Items);
+            Assert.Equal(3, beyondLastPage.TotalCount);
         }
         finally
         {

@@ -1,9 +1,11 @@
+using System.Net;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
 using ResolveDesk.Application.Categories;
@@ -19,6 +21,7 @@ using ResolveDesk.Web.BackgroundServices;
 using ResolveDesk.Web.Components;
 using ResolveDesk.Web.Components.Account;
 using ResolveDesk.Web.Endpoints;
+using ResolveDesk.Web.HealthChecks;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -27,8 +30,35 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services.AddCascadingAuthenticationState();
-builder.Services.AddHealthChecks();
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"])
+    .AddCheck<RedisHealthCheck>("redis", tags: ["ready"]);
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Trust X-Forwarded-* only from explicitly configured proxies/networks. The defaults
+// remain loopback-only; production deployments should set ForwardedHeaders:KnownProxies
+// or ForwardedHeaders:KnownNetworks for their reverse proxy.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders =
+        ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+
+    foreach (var proxy in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [])
+    {
+        if (IPAddress.TryParse(proxy, out var address))
+        {
+            options.KnownProxies.Add(address);
+        }
+    }
+
+    foreach (var network in builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? [])
+    {
+        if (System.Net.IPNetwork.TryParse(network, out var parsed))
+        {
+            options.KnownIPNetworks.Add(parsed);
+        }
+    }
+});
 builder.Services.AddHostedService<SlaBackgroundService>();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiExceptionHandler>();
@@ -60,6 +90,10 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.LoginPath = "/login";
     options.AccessDeniedPath = "/access-denied";
 });
+// Revalidate the security stamp sooner than the 30-minute default so deactivation
+// takes effect promptly for UI sessions too.
+builder.Services.Configure<SecurityStampValidatorOptions>(options =>
+    options.ValidationInterval = TimeSpan.FromMinutes(5));
 builder.Services.AddScoped<RedirectManager>();
 
 builder.Services.AddRateLimiter(options =>
@@ -113,6 +147,7 @@ app.UseExceptionHandler();
 app.UseWhen(
     context => !context.Request.Path.StartsWithSegments("/api"),
     branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
+app.UseForwardedHeaders();
 app.UseHttpsRedirection();
 app.UseAntiforgery();
 app.UseRateLimiter();
@@ -124,8 +159,8 @@ app.MapHealthChecks("/health/live", new HealthCheckOptions
     Predicate = _ => false
 });
 
-// Readiness answers "can this instance serve traffic". It runs only checks
-// tagged "ready" (database, Redis, ...) as those dependencies are added.
+// Readiness answers "can this instance serve traffic". It runs the database and
+// Redis checks tagged "ready"; liveness above deliberately runs none.
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = check => check.Tags.Contains("ready")
@@ -140,6 +175,10 @@ app.MapUserEndpoints();
 app.MapCategoryEndpoints();
 app.MapTicketEndpoints();
 app.MapDashboardEndpoints();
+
+// Unmatched API routes/methods get the same ProblemDetails body as known-endpoint errors
+// instead of ASP.NET Core's empty 404/405 response.
+app.MapFallback("/api/{**path:nonfile}", () => ApiErrors.NotFound("The API endpoint was not found."));
 
 if (app.Environment.IsDevelopment())
 {

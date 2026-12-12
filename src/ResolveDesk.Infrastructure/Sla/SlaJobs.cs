@@ -15,29 +15,39 @@ public sealed class SlaJobs(
     TimeProvider timeProvider,
     ILogger<SlaJobs> logger) : ISlaJobs
 {
+    private const int BatchSize = 500;
+
     public async Task<int> FlagBreachesAsync(CancellationToken cancellationToken)
     {
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
         var now = timeProvider.GetUtcNow();
 
-        // An index on resolution_due_at (where resolution_breached_at is null) serves this query.
+        // Push the final-decision filters into SQL and bound the batch. Without this,
+        // resolved/closed historical tickets would be reconsidered on every tick forever.
         var candidates = await context.Tickets
-            .Where(ticket =>
-                (ticket.ResponseBreachedAt == null
-                    && ticket.FirstRespondedAt == null
-                    && ticket.FirstResponseDueAt < now)
-                || (ticket.ResolutionBreachedAt == null
-                    && ticket.ResolutionDueAt < now))
+            .Where(ticket => ticket.PausedAt == null
+                && ticket.Status != TicketStatus.Resolved
+                && ticket.Status != TicketStatus.Closed
+                && ((ticket.ResponseBreachedAt == null
+                        && ticket.FirstRespondedAt == null
+                        && ticket.FirstResponseDueAt < now)
+                    || (ticket.ResolutionBreachedAt == null
+                        && ticket.ResolutionDueAt < now)))
+            .OrderBy(ticket => ticket.FirstResponseDueAt)
+            .ThenBy(ticket => ticket.ResolutionDueAt)
+            .Take(BatchSize)
             .ToListAsync(cancellationToken);
 
         var changed = 0;
         foreach (var ticket in candidates)
         {
+            var flagged = false;
             if (NeedsResponseBreach(ticket, now))
             {
                 ticket.ResponseBreachedAt = now;
                 context.TicketEvents.Add(NewEvent(ticket.Id, TicketEventType.ResponseBreached, now));
                 changed++;
+                flagged = true;
             }
 
             if (NeedsResolutionBreach(ticket, now))
@@ -45,6 +55,12 @@ public sealed class SlaJobs(
                 ticket.ResolutionBreachedAt = now;
                 context.TicketEvents.Add(NewEvent(ticket.Id, TicketEventType.ResolutionBreached, now));
                 changed++;
+                flagged = true;
+            }
+
+            if (flagged)
+            {
+                ticket.UpdatedAt = now;
             }
         }
 
@@ -76,6 +92,8 @@ public sealed class SlaJobs(
 
         var tickets = await context.Tickets
             .Where(ticket => ticket.Status == TicketStatus.Resolved && ticket.ResolvedAt <= cutoff)
+            .OrderBy(ticket => ticket.ResolvedAt)
+            .Take(BatchSize)
             .ToListAsync(cancellationToken);
 
         var changed = 0;
@@ -89,6 +107,7 @@ public sealed class SlaJobs(
 
             ticket.Status = TicketStatus.Closed;
             ticket.ClosedAt = now;
+            ticket.UpdatedAt = now;
             ticket.Pause(now);
             context.TicketEvents.Add(NewEvent(
                 ticket.Id,

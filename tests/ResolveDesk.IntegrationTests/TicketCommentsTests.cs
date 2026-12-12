@@ -54,6 +54,43 @@ public class TicketCommentsTests
     }
 
     [Fact]
+    public async Task Closed_tickets_reject_public_comments_and_internal_notes()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        var customerEmail = TestIdentity.UniqueEmail();
+        var agentEmail = TestIdentity.UniqueEmail();
+        var customerId = await TestIdentity.CreateUserAndGetIdAsync(
+            factory, customerEmail, roles: [RoleNames.Customer]);
+        await TestIdentity.CreateUserAsync(factory, agentEmail, roles: [RoleNames.Agent]);
+
+        try
+        {
+            var ticket = await CreateTicketAsync(factory, customerEmail);
+            using var customerClient = factory.CreateClient();
+            await TestApi.AuthenticateAsync(customerClient, customerEmail);
+            Assert.Equal(HttpStatusCode.NoContent,
+                (await customerClient.PostAsJsonAsync($"/api/v1/tickets/{ticket}/status",
+                    new { status = TicketStatus.Closed })).StatusCode);
+
+            var publicComment = await customerClient.PostAsJsonAsync(
+                $"/api/v1/tickets/{ticket}/comments", new { body = "Can we reopen this?" });
+            Assert.Equal(HttpStatusCode.Conflict, publicComment.StatusCode);
+
+            using var agentClient = factory.CreateClient();
+            await TestApi.AuthenticateAsync(agentClient, agentEmail);
+            var internalNote = await agentClient.PostAsJsonAsync(
+                $"/api/v1/tickets/{ticket}/comments", new { body = "Internal follow-up", isInternal = true });
+            Assert.Equal(HttpStatusCode.Conflict, internalNote.StatusCode);
+        }
+        finally
+        {
+            await TestTickets.DeleteForCustomerAsync(factory, customerId);
+            await TestIdentity.DeleteUserAsync(factory, customerEmail);
+            await TestIdentity.DeleteUserAsync(factory, agentEmail);
+        }
+    }
+
+    [Fact]
     public async Task Customer_reply_resumes_a_waiting_ticket()
     {
         using var factory = new WebApplicationFactory<Program>();

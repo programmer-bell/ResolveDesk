@@ -100,6 +100,18 @@ public class ApiErrorHandlingTests
     }
 
     [Fact]
+    public async Task Unknown_api_routes_also_return_problem_details()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/does-not-exist");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, (await ReadProblemAsync(response)).Status);
+    }
+
+    [Fact]
     public async Task Rate_limited_requests_are_problem_details_too()
     {
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>

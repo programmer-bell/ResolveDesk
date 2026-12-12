@@ -10,12 +10,24 @@ public sealed class UserRegistration(UserManager<ApplicationUser> userManager, T
     public async Task<RegistrationResult> RegisterCustomerAsync(
         RegistrationRequest request, CancellationToken cancellationToken)
     {
+        var email = request.Email?.Trim() ?? string.Empty;
+        var displayName = request.DisplayName?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return RegistrationResult.Failure(["An email address is required."]);
+        }
+
+        if (displayName.Length is < 1 or > 100)
+        {
+            return RegistrationResult.Failure(["The display name must be 1 to 100 characters long."]);
+        }
+
         var user = new ApplicationUser
         {
             Id = Guid.CreateVersion7(),
-            UserName = request.Email,
-            Email = request.Email,
-            DisplayName = request.DisplayName,
+            UserName = email,
+            Email = email,
+            DisplayName = displayName,
             IsActive = true,
             LockoutEnabled = true,
             CreatedAt = timeProvider.GetUtcNow()
