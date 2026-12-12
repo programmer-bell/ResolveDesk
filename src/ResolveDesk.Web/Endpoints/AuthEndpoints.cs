@@ -46,17 +46,14 @@ public static class AuthEndpoints
 
         if (errors.Count > 0)
         {
-            return TypedResults.ValidationProblem(errors);
+            return ApiErrors.Validation(errors);
         }
 
         var result = await registration.RegisterCustomerAsync(
             new RegistrationRequest(request.Email, request.Password, request.DisplayName), cancellationToken);
         if (!result.Succeeded)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["registration"] = result.Errors.ToArray()
-            });
+            return ApiErrors.Validation(result.Errors, "registration");
         }
 
         return TypedResults.Created(
@@ -75,10 +72,7 @@ public static class AuthEndpoints
 
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["email"] = ["Email and password are required."]
-            });
+            return ApiErrors.Validation(["Email and password are required."], "email");
         }
 
         var user = await userManager.FindByEmailAsync(request.Email);
@@ -108,7 +102,7 @@ public static class AuthEndpoints
     }
 
     private static IResult InvalidCredentials() =>
-        TypedResults.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Invalid email or password.");
+        ApiErrors.Unauthorized("Invalid email or password.");
 
     public sealed record RegisterRequest(string Email, string Password, string DisplayName);
 

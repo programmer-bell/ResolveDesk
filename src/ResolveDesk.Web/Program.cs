@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.RateLimiting;
@@ -17,6 +19,7 @@ using ResolveDesk.Web.BackgroundServices;
 using ResolveDesk.Web.Components;
 using ResolveDesk.Web.Components.Account;
 using ResolveDesk.Web.Endpoints;
+using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -27,6 +30,26 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddHealthChecks();
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddHostedService<SlaBackgroundService>();
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<ApiExceptionHandler>();
+
+// JWT challenges and forbids are also ProblemDetails, like every other API error.
+builder.Services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme, options =>
+{
+    options.Events ??= new JwtBearerEvents();
+    options.Events.OnChallenge = async context =>
+    {
+        context.HandleResponse();
+        await ApiErrors.Unauthorized().ExecuteAsync(context.HttpContext);
+    };
+    options.Events.OnForbidden = async context =>
+        await ApiErrors.Forbidden().ExecuteAsync(context.HttpContext);
+});
+
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddOpenApi();
+}
 
 // Cookie authentication for the UI. The API will use bearer tokens (docs/ARCHITECTURE.md).
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
@@ -63,10 +86,7 @@ builder.Services.AddRateLimiter(options =>
 
     options.OnRejected = async (context, cancellationToken) =>
     {
-        await Results.Problem(
-                statusCode: StatusCodes.Status429TooManyRequests,
-                title: "Too many requests. Try again later.")
-            .ExecuteAsync(context.HttpContext);
+        await ApiErrors.TooManyRequests().ExecuteAsync(context.HttpContext);
     };
 });
 
@@ -79,6 +99,15 @@ if (!app.Environment.IsDevelopment())
     // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
+else
+{
+    app.UseWhen(
+        context => !context.Request.Path.StartsWithSegments("/api"),
+        branch => branch.UseDeveloperExceptionPage());
+}
+
+// API exceptions become ProblemDetails; UI exceptions keep their friendly pages.
+app.UseExceptionHandler();
 // The UI wants a friendly not-found page. API errors keep their own status code:
 // re-executing a PUT as a GET would turn a 404 into 405.
 app.UseWhen(
@@ -111,6 +140,12 @@ app.MapUserEndpoints();
 app.MapCategoryEndpoints();
 app.MapTicketEndpoints();
 app.MapDashboardEndpoints();
+
+if (app.Environment.IsDevelopment())
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference(options => options.WithTitle("ResolveDesk API"));
+}
 
 // POST only: a GET logout would let any link or image log the user out.
 app.MapPost("/logout", [RequireAntiforgeryToken] async (SignInManager<ApplicationUser> signInManager) =>
