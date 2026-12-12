@@ -1,0 +1,71 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:19
+        env:
+          POSTGRES_DB: resolvedesk_test
+          POSTGRES_USER: resolvedesk
+          POSTGRES_PASSWORD: resolvedesk-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U resolvedesk -d resolvedesk_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      ConnectionStrings__Default: Host=localhost;Port=5432;Database=resolvedesk_test;Username=resolvedesk;Password=resolvedesk-test-password
+      ConnectionStrings__Redis: localhost:6379
+      Jwt__SigningKey: integration-test-signing-key-0123456789abcdef
+      Database__SeedOnStartup: "false"
+      Sla__JobIntervalSeconds: "3600"
+      RateLimiting__AuthPermitLimit: "1000"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 11
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build the solution
+        run: dotnet build ResolveDesk.slnx --configuration Release
+
+      - name: Run unit and integration tests
+        run: dotnet test ResolveDesk.slnx --configuration Release --no-build
+
+      - name: Build the production image
+        run: docker build --tag resolvedesk:ci .
