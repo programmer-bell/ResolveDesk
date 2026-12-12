@@ -6,5 +6,7 @@ public enum TicketEventType
     StatusChanged = 1,
     Assigned = 2,
     Claimed = 3,
-    PriorityChanged = 4
+    PriorityChanged = 4,
+    ResponseBreached = 5,
+    ResolutionBreached = 6
 }

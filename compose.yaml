@@ -78,6 +78,8 @@ services:
       ConnectionStrings__Redis: redis:6379
       Jwt__SigningKey: ${JWT_SIGNING_KEY:-integration-test-signing-key-0123456789abcdef}
       RateLimiting__AuthPermitLimit: "1000"
+      # Stop the background job during tests; tests call the idempotent job directly.
+      Sla__JobIntervalSeconds: "3600"
       # Tests seed explicitly when they need to; startup seeding would race between test classes.
       Database__SeedOnStartup: "false"
     command: dotnet test ResolveDesk.slnx

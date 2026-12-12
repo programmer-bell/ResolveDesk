@@ -13,6 +13,7 @@ using ResolveDesk.Infrastructure;
 using ResolveDesk.Infrastructure.Identity;
 using ResolveDesk.Infrastructure.Persistence;
 using ResolveDesk.Web;
+using ResolveDesk.Web.BackgroundServices;
 using ResolveDesk.Web.Components;
 using ResolveDesk.Web.Components.Account;
 using ResolveDesk.Web.Endpoints;
@@ -25,6 +26,7 @@ builder.Services.AddRazorComponents()
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddHealthChecks();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHostedService<SlaBackgroundService>();
 
 // Cookie authentication for the UI. The API will use bearer tokens (docs/ARCHITECTURE.md).
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme)
