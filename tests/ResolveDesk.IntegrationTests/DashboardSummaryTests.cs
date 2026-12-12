@@ -36,6 +36,7 @@ public class DashboardSummaryTests
 
         try
         {
+            await TestDashboard.ClearCacheAsync(factory);
             using var client = factory.CreateClient();
             await TestApi.AuthenticateAsync(client, agentEmail);
             // Other test classes share this database, so compare against a snapshot.
@@ -76,6 +77,7 @@ public class DashboardSummaryTests
                 ticket.ResponseBreachedAt = now.AddMinutes(-30);
             });
 
+            await TestDashboard.ClearCacheAsync(factory); // read the new rows, not the baseline snapshot
             var summary = await client.GetFromJsonAsync<DashboardSummary>(SummaryPath);
             Assert.NotNull(summary);
             Assert.Equal(4, summary.Open - before.Open); // New + Assigned + Waiting + InProgress

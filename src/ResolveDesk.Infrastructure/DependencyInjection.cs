@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.DataProtection.StackExchangeRedis;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -83,6 +84,22 @@ public static class DependencyInjection
                 };
             });
 
+        // Read-heavy dashboard summaries: short-lived, shared through Redis as the secondary
+        // cache. The dashboard still works if Redis is down (the query falls back to Postgres).
+        services.AddStackExchangeRedisCache(options =>
+        {
+            options.Configuration = redisConnection;
+            options.InstanceName = "resolvedesk:";
+        });
+        services.AddHybridCache(options =>
+        {
+            options.DefaultEntryOptions = new HybridCacheEntryOptions
+            {
+                Expiration = CachedDashboardQueries.CacheDuration,
+                LocalCacheExpiration = CachedDashboardQueries.CacheDuration
+            };
+        });
+
         // Cookie encryption keys live in Redis so they survive container restarts.
         // Registered lazily: nothing connects to Redis until a key is actually used.
         services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisConnection));
@@ -101,7 +118,7 @@ public static class DependencyInjection
         services.AddScoped<ITicketService, TicketService>();
         services.AddScoped<ISlaJobs, SlaJobs>();
         services.AddScoped<DashboardQueries>();
-        services.AddScoped<IDashboardQueries, DashboardQueries>();
+        services.AddScoped<IDashboardQueries, CachedDashboardQueries>();
 
         return services;
     }
