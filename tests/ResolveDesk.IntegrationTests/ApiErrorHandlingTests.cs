@@ -54,6 +54,7 @@ public class ApiErrorHandlingTests
         using var anonymous = factory.CreateClient();
         var unauthorized = await anonymous.GetAsync("/api/v1/tickets");
         Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+        Assert.Equal("Bearer", unauthorized.Headers.WwwAuthenticate.ToString());
         Assert.Equal(StatusCodes.Status401Unauthorized, (await ReadProblemAsync(unauthorized)).Status);
 
         var email = TestIdentity.UniqueEmail();
@@ -100,6 +101,34 @@ public class ApiErrorHandlingTests
     }
 
     [Fact]
+    public async Task Unknown_api_routes_also_return_problem_details()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/api/v1/does-not-exist");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal(StatusCodes.Status404NotFound, (await ReadProblemAsync(response)).Status);
+    }
+
+    [Fact]
+    public async Task Unknown_ui_route_renders_the_not_found_page_with_a_404_status()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var response = await client.GetAsync("/no-such-page");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("Sorry, the content you are looking for does not exist.",
+            await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Rate_limited_requests_are_problem_details_too()
     {
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
@@ -116,6 +145,7 @@ public class ApiErrorHandlingTests
 
         var limited = await client.PostAsJsonAsync("/api/v1/auth/token", request);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.Equal("60", limited.Headers.RetryAfter?.Delta?.TotalSeconds.ToString());
         Assert.Equal(StatusCodes.Status429TooManyRequests, (await ReadProblemAsync(limited)).Status);
     }
 

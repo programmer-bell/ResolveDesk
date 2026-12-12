@@ -4,7 +4,11 @@
             <NotAuthorized>
                 @if (context.User.Identity?.IsAuthenticated == true)
                 {
-                    <p role="alert">You are not authorized to access this resource.</p>
+                    <p role="alert">
+                        You are not authorized to access this resource.
+                        <a href="/access-denied">View access denied</a> ·
+                        <a href="/tickets">Go to tickets</a>
+                    </p>
                 }
                 else
                 {

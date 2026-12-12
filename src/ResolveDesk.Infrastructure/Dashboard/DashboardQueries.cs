@@ -40,8 +40,8 @@ public sealed class DashboardQueries(
             cancellationToken);
 
         // Two simple queries translate cleanly to SQL; a group join with filtered counts
-        // inside its projection does not. Inactive agents and agents with no tickets
-        // still get a row, with zeroes.
+        // inside its projection does not. Active agents with no tickets still get a row
+        // with zeroes; inactive agents are excluded below.
         var agents = await (
                 from user in context.Users
                 join userRole in context.UserRoles on user.Id equals userRole.UserId

@@ -3,30 +3,32 @@
 <header>
     <a href="/">ResolveDesk</a>
 
-    <AuthorizeView>
-        <Authorized>
-            <a href="/tickets">Tickets</a>
-            <AuthorizeView Roles="@RoleNames.Customer" Context="customerContext">
-                <a href="/tickets/new">New ticket</a>
-            </AuthorizeView>
-            <AuthorizeView Roles="@($"{RoleNames.Agent},{RoleNames.Admin}")" Context="staffContext">
-                <a href="/dashboard">Dashboard</a>
-            </AuthorizeView>
-            <AuthorizeView Roles="@RoleNames.Admin" Context="adminContext">
-                <a href="/admin/agents">Agents</a>
-                <a href="/admin/categories">Categories</a>
-            </AuthorizeView>
-            <span>@context.User.Identity?.Name</span>
-            <form action="/logout" method="post">
-                <AntiforgeryToken />
-                <button type="submit">Log out</button>
-            </form>
-        </Authorized>
-        <NotAuthorized>
-            <a href="/login">Log in</a>
-            <a href="/register">Register</a>
-        </NotAuthorized>
-    </AuthorizeView>
+    <nav aria-label="Primary">
+        <AuthorizeView>
+            <Authorized>
+                <a href="/tickets">Tickets</a>
+                <AuthorizeView Roles="@RoleNames.Customer" Context="customerContext">
+                    <a href="/tickets/new">New ticket</a>
+                </AuthorizeView>
+                <AuthorizeView Roles="@($"{RoleNames.Agent},{RoleNames.Admin}")" Context="staffContext">
+                    <a href="/dashboard">Dashboard</a>
+                </AuthorizeView>
+                <AuthorizeView Roles="@RoleNames.Admin" Context="adminContext">
+                    <a href="/admin/agents">Agents</a>
+                    <a href="/admin/categories">Categories</a>
+                </AuthorizeView>
+                <span>@context.User.Identity?.Name</span>
+                <form action="/logout" method="post">
+                    <AntiforgeryToken />
+                    <button type="submit">Log out</button>
+                </form>
+            </Authorized>
+            <NotAuthorized>
+                <a href="/login">Log in</a>
+                <a href="/register">Register</a>
+            </NotAuthorized>
+        </AuthorizeView>
+    </nav>
 </header>
 
 <main>
@@ -36,5 +38,5 @@
 <div id="blazor-error-ui" data-nosnippet>
     An unhandled error has occurred.
     <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
+    <button type="button" class="dismiss" aria-label="Dismiss">🗙</button>
 </div>

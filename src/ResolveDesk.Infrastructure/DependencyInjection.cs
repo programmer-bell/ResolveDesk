@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.DataProtection;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using ResolveDesk.Application.Categories;
 using ResolveDesk.Application.Dashboard;
@@ -80,7 +82,64 @@ public static class DependencyInjection
                     ValidIssuer = jwt.Issuer,
                     ValidAudience = jwt.Audience,
                     IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SigningKey)),
-                    ClockSkew = TimeSpan.FromSeconds(30)
+                    ClockSkew = TimeSpan.FromSeconds(30),
+                    ValidateIssuer = true,
+                    ValidateAudience = true,
+                    ValidateLifetime = true,
+                    ValidateIssuerSigningKey = true,
+                    RequireSignedTokens = true
+                };
+                options.Events = new JwtBearerEvents
+                {
+                    // A JWT is stateless, so re-check the account on every request. This makes
+                    // deactivation (and role changes) effective immediately instead of at expiry.
+                    OnTokenValidated = async context =>
+                    {
+                        var userIdValue = context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Sub)
+                            ?? context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+                        if (!Guid.TryParse(userIdValue, out var userId))
+                        {
+                            context.Fail("The token has no valid user identifier.");
+                            return;
+                        }
+
+                        var contextFactory = context.HttpContext.RequestServices
+                            .GetRequiredService<IDbContextFactory<ResolveDeskDbContext>>();
+                        await using var database = await contextFactory.CreateDbContextAsync(context.HttpContext.RequestAborted);
+                        var user = await database.Users
+                            .AsNoTracking()
+                            .SingleOrDefaultAsync(candidate => candidate.Id == userId, context.HttpContext.RequestAborted);
+                        if (user is null || !user.IsActive)
+                        {
+                            context.Fail("The user is inactive or no longer exists.");
+                            return;
+                        }
+
+                        var roles = await (
+                                from userRole in database.UserRoles
+                                join role in database.Roles on userRole.RoleId equals role.Id
+                                where userRole.UserId == userId && role.Name != null
+                                select role.Name)
+                            .ToListAsync(context.HttpContext.RequestAborted);
+
+                        var identity = context.Principal?.Identities.FirstOrDefault();
+                        if (identity is null)
+                        {
+                            context.Fail("The token has no identity.");
+                            return;
+                        }
+
+                        var claims = identity.Claims
+                            .Where(claim => claim.Type != ClaimTypes.Role && claim.Type != "role")
+                            .ToList();
+                        claims.AddRange(roles.Select(role => new System.Security.Claims.Claim(ClaimTypes.Role, role)));
+                        claims.AddRange(roles.Select(role => new System.Security.Claims.Claim("role", role)));
+                        context.Principal = new ClaimsPrincipal(new ClaimsIdentity(
+                            claims,
+                            identity.AuthenticationType,
+                            identity.NameClaimType,
+                            identity.RoleClaimType));
+                    }
                 };
             });
 

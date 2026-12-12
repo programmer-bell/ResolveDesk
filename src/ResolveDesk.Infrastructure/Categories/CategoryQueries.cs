@@ -18,4 +18,15 @@ public sealed class CategoryQueries(IDbContextFactory<ResolveDeskDbContext> cont
             .Select(category => new CategorySummary(category.Id, category.Name))
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<CategorySummary?> GetActiveByIdAsync(Guid categoryId, CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+
+        return await context.Categories
+            .AsNoTracking()
+            .Where(category => category.Id == categoryId && category.IsActive)
+            .Select(category => new CategorySummary(category.Id, category.Name))
+            .SingleOrDefaultAsync(cancellationToken);
+    }
 }

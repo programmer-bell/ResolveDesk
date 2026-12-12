@@ -8,6 +8,7 @@
 @inject ITicketService TicketService
 @inject IAgentManagement AgentManagement
 @inject NavigationManager NavigationManager
+@inject TimeProvider TimeProvider
 
 <PageTitle>Ticket details</PageTitle>
 
@@ -67,22 +68,29 @@ else
         <h2>Assign</h2>
         <form action="/tickets/@Id/assign" method="post">
             <AntiforgeryToken />
-            <select name="assigneeId">
-                @foreach (var agent in agents)
+            <label for="assigneeId">Assignee</label>
+            <select id="assigneeId" name="assigneeId" disabled="@(!agents.Any(agent => agent.IsActive))">
+                <option value="" disabled selected>Choose an agent</option>
+                @foreach (var agent in agents.Where(agent => agent.IsActive))
                 {
                     <option value="@agent.Id">@agent.DisplayName</option>
                 }
             </select>
-            <button type="submit">Assign</button>
+            <button type="submit" disabled="@(!agents.Any(agent => agent.IsActive))">Assign</button>
         </form>
+        @if (!agents.Any(agent => agent.IsActive))
+        {
+            <p>No active agents are available to assign.</p>
+        }
     }
 
-    @if ((isAgent || isAdmin) && ticket.Status != TicketStatus.Closed)
+    @if (canActAsAssignee && ticket.Status != TicketStatus.Closed)
     {
         <h2>Priority</h2>
         <form action="/tickets/@Id/priority" method="post">
             <AntiforgeryToken />
-            <select name="priority">
+            <label for="priority">Priority</label>
+            <select id="priority" name="priority">
                 @foreach (var value in Enum.GetValues<Priority>())
                 {
                     <option value="@value" selected="@(value == ticket.Priority ? "selected" : null)">@value</option>
@@ -93,7 +101,7 @@ else
     }
 
     <h2>Actions</h2>
-    @if (isAgent || isAdmin)
+    @if (canActAsAssignee)
     {
         @if (ticket.Status == TicketStatus.Assigned)
         {
@@ -102,20 +110,23 @@ else
         else if (ticket.Status == TicketStatus.InProgress)
         {
             @StatusForm(TicketStatus.WaitingOnCustomer, "Wait on customer")
-            @StatusForm(TicketStatus.Resolved, "Resolve")
+            @if (hasPublicStaffReply)
+            {
+                @StatusForm(TicketStatus.Resolved, "Resolve")
+            }
         }
         else if (ticket.Status == TicketStatus.WaitingOnCustomer)
         {
             @StatusForm(TicketStatus.InProgress, "Resume")
         }
     }
-    else
+    else if (!isAgent && !isAdmin)
     {
         @if (ticket.Status is TicketStatus.New or TicketStatus.Resolved)
         {
             @StatusForm(TicketStatus.Closed, "Close ticket")
         }
-        @if (ticket.Status == TicketStatus.Resolved)
+        @if (ticket.Status == TicketStatus.Resolved && canReopen)
         {
             @StatusForm(TicketStatus.InProgress, "Reopen")
         }
@@ -141,19 +152,22 @@ else
         }
     }
 
-    <EditForm Model="NewComment" FormName="add-public-comment" method="post" OnValidSubmit="AddPublicCommentAsync">
-        <DataAnnotationsValidator />
-        @if (commentErrors is not null)
-        {
-            <p role="alert">@commentErrors</p>
-        }
-        <label for="NewComment.Body">Reply</label>
-        <InputTextArea @bind-Value="NewComment.Body" id="NewComment.Body" rows="4" />
-        <ValidationMessage For="() => NewComment.Body" class="validation-message" />
-        <button type="submit">Add public reply</button>
-    </EditForm>
+    @if (ticket.Status != TicketStatus.Closed)
+    {
+        <EditForm Model="NewComment" FormName="add-public-comment" method="post" OnValidSubmit="AddPublicCommentAsync">
+            <DataAnnotationsValidator />
+            @if (commentErrors is not null)
+            {
+                <p role="alert">@commentErrors</p>
+            }
+            <label for="NewComment.Body">Reply</label>
+            <InputTextArea @bind-Value="NewComment.Body" id="NewComment.Body" rows="4" />
+            <ValidationMessage For="() => NewComment.Body" class="validation-message" />
+            <button type="submit">Add public reply</button>
+        </EditForm>
+    }
 
-    @if (isAgent || isAdmin)
+    @if ((isAgent || isAdmin) && ticket.Status != TicketStatus.Closed)
     {
         <h2>Internal notes</h2>
         <EditForm Model="InternalNote" FormName="add-internal-note" method="post" OnValidSubmit="AddInternalNoteAsync">
@@ -203,6 +217,9 @@ else
     private string? internalNoteErrors;
     private bool isAgent;
     private bool isAdmin;
+    private bool canActAsAssignee;
+    private bool canReopen;
+    private bool hasPublicStaffReply;
 
     [SupplyParameterFromForm]
     private CommentInput NewComment { get; set; } = default!;
@@ -246,6 +263,13 @@ else
             : [];
         comments = await TicketService.GetCommentsAsync(
             Id, new TicketViewer(userId, canSeeAll), CancellationToken.None) ?? [];
+
+        canActAsAssignee = ticket is not null
+            && (isAdmin || ticket.AssigneeId == userId);
+        canReopen = ticket?.ResolvedAt is { } resolvedAt
+            && TimeProvider.GetUtcNow() - resolvedAt <= TicketWorkflow.ReopenWindow;
+        hasPublicStaffReply = ticket is not null
+            && comments.Any(comment => !comment.IsInternal && comment.AuthorId != ticket.CustomerId);
     }
 
     private async Task AddPublicCommentAsync()

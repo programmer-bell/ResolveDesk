@@ -10,11 +10,13 @@ public sealed class RedirectManager(NavigationManager navigationManager)
 {
     public void RedirectTo(string? returnUrl)
     {
-        // Only allow local paths: "//evil.example" and "/\evil.example" are absolute in browsers.
+        // Only allow simple local paths. Reject protocol-relative and backslash forms
+        // that some browsers normalise into absolute URLs.
         if (string.IsNullOrWhiteSpace(returnUrl)
-            || !Uri.IsWellFormedUriString(returnUrl, UriKind.Relative)
+            || !returnUrl.StartsWith("/", StringComparison.Ordinal)
             || returnUrl.StartsWith("//", StringComparison.Ordinal)
-            || returnUrl.StartsWith("/\\", StringComparison.Ordinal))
+            || returnUrl.Contains('\\')
+            || !Uri.IsWellFormedUriString(returnUrl, UriKind.Relative))
         {
             returnUrl = "/";
         }

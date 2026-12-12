@@ -37,6 +37,12 @@ public class UserManagementTests
             Assert.NotNull(agent);
             Assert.True(await userManager.IsInRoleAsync(agent, RoleNames.Agent));
             Assert.False(await userManager.IsInRoleAsync(agent, RoleNames.Customer));
+
+            var fetched = await client.GetFromJsonAsync<ResolveDesk.Application.Users.AgentSummary>(
+                $"{UsersPath}/{agent.Id}");
+            Assert.NotNull(fetched);
+            Assert.Equal(agent.Id, fetched.Id);
+            Assert.Equal(agentEmail, fetched.Email);
         }
         finally
         {
@@ -95,6 +101,10 @@ public class UserManagementTests
             var agentId = await GetUserIdAsync(factory, agentEmail);
             await AuthenticateAsync(client, adminEmail);
 
+            using var agentClient = factory.CreateClient();
+            await AuthenticateAsync(agentClient, agentEmail);
+            Assert.Equal(HttpStatusCode.OK, (await agentClient.GetAsync("/api/v1/tickets")).StatusCode);
+
             var response = await client.PutAsJsonAsync($"{UsersPath}/{agentId}",
                 new { displayName = "Renamed Agent", isActive = false });
 
@@ -106,8 +116,11 @@ public class UserManagementTests
             Assert.NotNull(agent);
             Assert.False(agent.IsActive);
 
+            // The previously issued token stops working immediately, not just at expiry.
+            Assert.Equal(HttpStatusCode.Unauthorized,
+                (await agentClient.GetAsync("/api/v1/tickets")).StatusCode);
+
             // A deactivated agent cannot obtain a new token.
-            using var agentClient = factory.CreateClient();
             var tokenResponse = await agentClient.PostAsJsonAsync("/api/v1/auth/token",
                 new { email = agentEmail, password = TestIdentity.Password });
             Assert.Equal(HttpStatusCode.Unauthorized, tokenResponse.StatusCode);

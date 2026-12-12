@@ -74,10 +74,10 @@ public sealed class TicketService(
 
         if (!string.IsNullOrWhiteSpace(request.Search))
         {
-            var pattern = $"%{request.Search.Trim()}%";
+            var pattern = $"%{EscapeLikePattern(request.Search.Trim())}%";
             tickets = tickets.Where(ticket =>
-                EF.Functions.ILike(ticket.Title, pattern)
-                || EF.Functions.ILike(ticket.Description, pattern));
+                EF.Functions.ILike(ticket.Title, pattern, "\\")
+                || EF.Functions.ILike(ticket.Description, pattern, "\\"));
         }
 
         if (request.Status is { } status)
@@ -101,6 +101,11 @@ public sealed class TicketService(
         }
 
         var totalCount = await tickets.CountAsync(cancellationToken);
+        var totalPages = totalCount == 0 ? 0 : (totalCount + pageSize - 1) / pageSize;
+        if (page > Math.Max(1, totalPages))
+        {
+            return new TicketListResult([], page, pageSize, totalCount);
+        }
 
         var items = await (
                 from ticket in tickets
@@ -335,6 +340,13 @@ public sealed class TicketService(
             return TicketActionResult.Failure(TicketActionStatus.NotFound, "The ticket was not found.");
         }
 
+        if (ticket.Status == TicketStatus.Closed)
+        {
+            return TicketActionResult.Failure(
+                TicketActionStatus.InvalidTransition,
+                "Closed tickets cannot receive comments.");
+        }
+
         var now = timeProvider.GetUtcNow();
         context.TicketComments.Add(new TicketComment
         {
@@ -392,9 +404,18 @@ public sealed class TicketService(
         }
 
         await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
-        if (!await context.Tickets.AnyAsync(candidate => candidate.Id == ticketId, cancellationToken))
+        var ticket = await context.Tickets.SingleOrDefaultAsync(
+            candidate => candidate.Id == ticketId, cancellationToken);
+        if (ticket is null)
         {
             return TicketActionResult.Failure(TicketActionStatus.NotFound, "The ticket was not found.");
+        }
+
+        if (ticket.Status == TicketStatus.Closed)
+        {
+            return TicketActionResult.Failure(
+                TicketActionStatus.InvalidTransition,
+                "Closed tickets cannot receive internal notes.");
         }
 
         context.TicketComments.Add(new TicketComment
@@ -415,42 +436,55 @@ public sealed class TicketService(
         Guid? actorId,
         CancellationToken cancellationToken)
     {
-        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
-
         var activeStatuses = new[]
         {
             TicketStatus.Assigned, TicketStatus.InProgress, TicketStatus.WaitingOnCustomer
         };
-        var tickets = await context.Tickets
-            .Where(ticket => ticket.AssigneeId == agentId && activeStatuses.Contains(ticket.Status))
-            .ToListAsync(cancellationToken);
-        if (tickets.Count == 0)
+
+        // A ticket can change while deactivation is in progress. Reload and retry a few
+        // times rather than failing the whole deactivation on one stale row version.
+        for (var attempt = 1; ; attempt++)
         {
-            return;
+            await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+            var tickets = await context.Tickets
+                .Where(ticket => ticket.AssigneeId == agentId && activeStatuses.Contains(ticket.Status))
+                .ToListAsync(cancellationToken);
+            if (tickets.Count == 0)
+            {
+                return;
+            }
+
+            var now = timeProvider.GetUtcNow();
+            foreach (var ticket in tickets)
+            {
+                var oldStatus = ticket.Status;
+                var oldAssignee = ticket.AssigneeId?.ToString();
+                ticket.Status = TicketStatus.New;
+                ticket.AssigneeId = null;
+                ticket.UpdatedAt = now;
+                ticket.Resume(now);
+
+                context.TicketEvents.Add(NewEvent(
+                    ticket.Id, actorId, TicketEventType.Assigned, oldAssignee, null, now));
+                context.TicketEvents.Add(NewEvent(
+                    ticket.Id,
+                    actorId,
+                    TicketEventType.StatusChanged,
+                    oldStatus.ToString(),
+                    nameof(TicketStatus.New),
+                    now));
+            }
+
+            try
+            {
+                await context.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < 3)
+            {
+                // Retry with fresh row versions on the next loop.
+            }
         }
-
-        var now = timeProvider.GetUtcNow();
-        foreach (var ticket in tickets)
-        {
-            var oldStatus = ticket.Status;
-            var oldAssignee = ticket.AssigneeId?.ToString();
-            ticket.Status = TicketStatus.New;
-            ticket.AssigneeId = null;
-            ticket.UpdatedAt = now;
-            ticket.Resume(now);
-
-            context.TicketEvents.Add(NewEvent(
-                ticket.Id, actorId, TicketEventType.Assigned, oldAssignee, null, now));
-            context.TicketEvents.Add(NewEvent(
-                ticket.Id,
-                actorId,
-                TicketEventType.StatusChanged,
-                oldStatus.ToString(),
-                nameof(TicketStatus.New),
-                now));
-        }
-
-        await context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<TicketActionResult> ChangeStatusAsync(
@@ -464,6 +498,12 @@ public sealed class TicketService(
             candidate => candidate.Id == ticketId, cancellationToken);
         if (ticket is null)
         {
+            return TicketActionResult.Failure(TicketActionStatus.NotFound, "The ticket was not found.");
+        }
+
+        if (!actor.IsStaff && !actor.IsSystem && ticket.CustomerId != actor.UserId)
+        {
+            // Another customer's ticket is indistinguishable from a missing one.
             return TicketActionResult.Failure(TicketActionStatus.NotFound, "The ticket was not found.");
         }
 
@@ -487,7 +527,8 @@ public sealed class TicketService(
         {
             return TicketActionResult.Failure(
                 TicketActionStatus.InvalidTransition,
-                targetStatus == TicketStatus.Resolved
+                transition == TicketTransition.Resolve
+                    && TicketWorkflow.CanActAsAssignee(ticket, actor)
                     ? "A public reply must exist before resolving."
                     : "That status change is not allowed.");
         }
@@ -608,6 +649,11 @@ public sealed class TicketService(
                 ticketEvent.CreatedAt))
             .ToListAsync(cancellationToken);
     }
+
+    private static string EscapeLikePattern(string value) =>
+        value.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
 
     private static async Task<bool> HasPublicStaffCommentAsync(
         ResolveDeskDbContext context,

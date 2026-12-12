@@ -6,6 +6,8 @@ namespace ResolveDesk.Application.Categories;
 public interface ICategoryQueries
 {
     Task<IReadOnlyList<CategorySummary>> ListActiveAsync(CancellationToken cancellationToken);
+
+    Task<CategorySummary?> GetActiveByIdAsync(Guid categoryId, CancellationToken cancellationToken);
 }
 
 public sealed record CategorySummary(Guid Id, string Name);

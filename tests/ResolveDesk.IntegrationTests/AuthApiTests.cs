@@ -220,6 +220,31 @@ public class AuthApiTests
         }
     }
 
+    [Fact]
+    public async Task Register_rejects_a_display_name_longer_than_the_database_column()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+        var email = TestIdentity.UniqueEmail();
+        await TestIdentity.EnsureRolesAsync(factory);
+
+        try
+        {
+            var response = await client.PostAsJsonAsync("/api/v1/auth/register",
+                new { email, password = TestIdentity.Password, displayName = new string('x', 101) });
+
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.Null(await userManager.FindByEmailAsync(email));
+        }
+        finally
+        {
+            await TestIdentity.DeleteUserAsync(factory, email);
+        }
+    }
+
     private static async Task<HttpResponseMessage> PostTokenAsync(HttpClient client, string email, string password)
     {
         var content = new StringContent(

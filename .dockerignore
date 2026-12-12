@@ -3,8 +3,12 @@
 .env
 .env.*
 .agents
+.github
 opencode.json
 artifacts
+**/TestResults/
+*.trx
+*.binlog
 docs
 tests
 **/bin/

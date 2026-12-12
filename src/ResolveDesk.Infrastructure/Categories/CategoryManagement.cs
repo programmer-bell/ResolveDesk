@@ -133,11 +133,19 @@ public sealed class CategoryManagement(
         ResolveDeskDbContext context,
         string name,
         Guid? excludedId,
-        CancellationToken cancellationToken) =>
-        context.Categories.AnyAsync(
+        CancellationToken cancellationToken)
+    {
+        var pattern = EscapeLikePattern(name);
+        return context.Categories.AnyAsync(
             category => (excludedId == null || category.Id != excludedId.Value)
-                && EF.Functions.ILike(category.Name, name),
+                && EF.Functions.ILike(category.Name, pattern, "\\"),
             cancellationToken);
+    }
+
+    private static string EscapeLikePattern(string value) =>
+        value.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("%", "\\%", StringComparison.Ordinal)
+            .Replace("_", "\\_", StringComparison.Ordinal);
 
     private static async Task<CategoryResult> SaveAsync(
         ResolveDeskDbContext context,

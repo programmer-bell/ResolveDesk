@@ -2,7 +2,11 @@ using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using ResolveDesk.Infrastructure.Persistence;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace ResolveDesk.IntegrationTests;
@@ -38,6 +42,30 @@ public class HealthEndpointTests
         var response = await client.GetAsync("/health/ready");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Ready_reports_unhealthy_when_the_database_is_unreachable()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+        {
+            builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(
+                new Dictionary<string, string?>
+                {
+                    ["Database:SeedOnStartup"] = "false",
+                    ["Sla:JobIntervalSeconds"] = "3600"
+                }));
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<IDbContextFactory<ResolveDeskDbContext>>();
+                services.AddDbContextFactory<ResolveDeskDbContext>(options => options.UseNpgsql(
+                    "Host=localhost;Port=1;Database=resolvedesk;Username=resolvedesk;Password=wrong;Timeout=1"));
+            });
+        });
+        using var client = factory.CreateClient();
+
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health/live")).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await client.GetAsync("/health/ready")).StatusCode);
     }
 
     [Fact]

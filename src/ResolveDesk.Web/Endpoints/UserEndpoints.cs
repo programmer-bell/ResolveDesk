@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using ResolveDesk.Application.Users;
 using ResolveDesk.Domain.Users;
@@ -19,6 +20,7 @@ public static class UserEndpoints
             });
 
         group.MapPost("", CreateAgent);
+        group.MapGet("/{id:guid}", GetAgent);
         group.MapPut("/{id:guid}", UpdateAgent);
 
         return endpoints;
@@ -61,13 +63,28 @@ public static class UserEndpoints
             new AgentResponse(result.UserId!.Value, request.Email, request.DisplayName, IsActive: true));
     }
 
-    private static async Task<IResult> UpdateAgent(
+    private static async Task<IResult> GetAgent(
         Guid id,
-        UpdateAgentRequest request,
         IAgentManagement agentManagement,
         CancellationToken cancellationToken)
     {
-        var result = await agentManagement.UpdateAgentAsync(id, request, cancellationToken);
+        var agent = await agentManagement.GetAgentAsync(id, cancellationToken);
+        return agent is null ? ApiErrors.NotFound() : TypedResults.Ok(agent);
+    }
+
+    private static async Task<IResult> UpdateAgent(
+        Guid id,
+        UpdateAgentRequest request,
+        ClaimsPrincipal user,
+        IAgentManagement agentManagement,
+        CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } actorId)
+        {
+            return ApiErrors.Unauthorized();
+        }
+
+        var result = await agentManagement.UpdateAgentAsync(id, actorId, request, cancellationToken);
 
         return ApiErrors.From(result) ?? TypedResults.NoContent();
     }

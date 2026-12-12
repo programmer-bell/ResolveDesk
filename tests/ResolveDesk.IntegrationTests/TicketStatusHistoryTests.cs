@@ -137,7 +137,7 @@ public class TicketStatusHistoryTests
             using var otherClient = factory.CreateClient();
             await TestApi.AuthenticateAsync(otherClient, otherEmail);
             var someoneElses = await PostStatusAsync(otherClient, second.Id, TicketStatus.Closed);
-            Assert.Equal(HttpStatusCode.Conflict, someoneElses.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, someoneElses.StatusCode);
         }
         finally
         {
