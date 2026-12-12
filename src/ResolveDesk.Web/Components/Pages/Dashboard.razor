@@ -1,0 +1,59 @@
+@page "/dashboard"
+@attribute [Authorize(Roles = RoleNames.Agent + "," + RoleNames.Admin)]
+
+@inject IDashboardQueries DashboardQueries
+
+<PageTitle>Dashboard</PageTitle>
+
+<h1>Dashboard</h1>
+
+@if (summary is null)
+{
+    <p>Loading…</p>
+}
+else
+{
+    <dl>
+        <dt>Open</dt>
+        <dd>@summary.Open</dd>
+
+        <dt>Breached</dt>
+        <dd>@summary.Breached</dd>
+
+        <dt>Unassigned</dt>
+        <dd>@summary.Unassigned</dd>
+    </dl>
+
+    <h2>Per agent</h2>
+    @if (summary.PerAgent.Length == 0)
+    {
+        <p>No active agents yet.</p>
+    }
+    else
+    {
+        <table>
+            <thead>
+                <tr><th>Agent</th><th>Open</th><th>Breached</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var agent in summary.PerAgent)
+                {
+                    <tr>
+                        <td>@agent.DisplayName</td>
+                        <td>@agent.Open</td>
+                        <td>@agent.Breached</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <p><small>Updated @summary.GeneratedAt.ToString("u")</small></p>
+}
+
+@code {
+    private DashboardSummary? summary;
+
+    protected override async Task OnInitializedAsync() =>
+        summary = await DashboardQueries.GetSummaryAsync(CancellationToken.None);
+}
