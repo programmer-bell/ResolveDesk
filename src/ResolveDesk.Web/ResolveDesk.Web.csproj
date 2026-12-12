@@ -5,6 +5,12 @@
     <ProjectReference Include="..\ResolveDesk.Infrastructure\ResolveDesk.Infrastructure.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Microsoft (MIT), .NET 11: generates the OpenAPI document Scalar renders. -->
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Scalar.AspNetCore" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <Nullable>enable</Nullable>

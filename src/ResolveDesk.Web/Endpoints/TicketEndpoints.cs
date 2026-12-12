@@ -63,12 +63,12 @@ public static class TicketEndpoints
     {
         if (user.GetUserId() is not { } userId)
         {
-            return TypedResults.Unauthorized();
+            return ApiErrors.Unauthorized();
         }
 
         var result = await ticketService.ChangeStatusAsync(
             id, request.Status, CreateActor(user, userId), cancellationToken);
-        return ActionFailure(result) ?? TypedResults.NoContent();
+        return ApiErrors.From(result) ?? TypedResults.NoContent();
     }
 
     private static async Task<IResult> ChangePriority(
@@ -80,12 +80,12 @@ public static class TicketEndpoints
     {
         if (user.GetUserId() is not { } userId)
         {
-            return TypedResults.Unauthorized();
+            return ApiErrors.Unauthorized();
         }
 
         var result = await ticketService.ChangePriorityAsync(
             id, request.Priority, CreateActor(user, userId), cancellationToken);
-        return ActionFailure(result) ?? TypedResults.NoContent();
+        return ApiErrors.From(result) ?? TypedResults.NoContent();
     }
 
     private static async Task<IResult> GetEvents(
@@ -96,12 +96,12 @@ public static class TicketEndpoints
     {
         if (user.GetUserId() is not { } userId)
         {
-            return TypedResults.Unauthorized();
+            return ApiErrors.Unauthorized();
         }
 
         var events = await ticketService.GetEventsAsync(
             id, new TicketViewer(userId, true), cancellationToken);
-        return events is null ? TypedResults.NotFound() : TypedResults.Ok(events);
+        return events is null ? ApiErrors.NotFound() : TypedResults.Ok(events);
     }
 
     private static async Task<IResult> GetComments(
@@ -112,12 +112,12 @@ public static class TicketEndpoints
     {
         if (user.GetUserId() is not { } userId)
         {
-            return TypedResults.Unauthorized();
+            return ApiErrors.Unauthorized();
         }
 
         var viewer = CreateViewer(user, userId);
         var comments = await ticketService.GetCommentsAsync(id, viewer, cancellationToken);
-        return comments is null ? TypedResults.NotFound() : TypedResults.Ok(comments);
+        return comments is null ? ApiErrors.NotFound() : TypedResults.Ok(comments);
     }
 
     private static async Task<IResult> AddPublicComment(
@@ -129,14 +129,14 @@ public static class TicketEndpoints
     {
         if (user.GetUserId() is not { } userId)
         {
-            return TypedResults.Unauthorized();
+            return ApiErrors.Unauthorized();
         }
 
         var actor = CreateActor(user, userId);
         var result = request.IsInternal
             ? await ticketService.AddInternalNoteAsync(id, actor, request.Body, cancellationToken)
             : await ticketService.AddPublicCommentAsync(id, actor, request.Body, cancellationToken);
-        return ActionFailure(result) ?? TypedResults.NoContent();
+        return ApiErrors.From(result) ?? TypedResults.NoContent();
     }
 
     private static async Task<IResult> Claim(
@@ -147,11 +147,11 @@ public static class TicketEndpoints
     {
         if (user.GetUserId() is not { } userId)
         {
-            return TypedResults.Unauthorized();
+            return ApiErrors.Unauthorized();
         }
 
         var result = await ticketService.ClaimTicketAsync(id, CreateActor(user, userId), cancellationToken);
-        return ActionFailure(result) ?? TypedResults.NoContent();
+        return ApiErrors.From(result) ?? TypedResults.NoContent();
     }
 
     private static async Task<IResult> Assign(
@@ -163,26 +163,13 @@ public static class TicketEndpoints
     {
         if (user.GetUserId() is not { } userId)
         {
-            return TypedResults.Unauthorized();
+            return ApiErrors.Unauthorized();
         }
 
         var result = await ticketService.AssignTicketAsync(
             id, request.AssigneeId, CreateActor(user, userId), cancellationToken);
-        return ActionFailure(result) ?? TypedResults.NoContent();
+        return ApiErrors.From(result) ?? TypedResults.NoContent();
     }
-
-    private static IResult? ActionFailure(TicketActionResult result) =>
-        result.Status switch
-        {
-            TicketActionStatus.Success => null,
-            TicketActionStatus.NotFound => TypedResults.NotFound(),
-            TicketActionStatus.Forbidden => TypedResults.Forbid(),
-            TicketActionStatus.ValidationFailed => TypedResults.ValidationProblem(
-                new Dictionary<string, string[]> { ["ticket"] = result.Errors.ToArray() }),
-            TicketActionStatus.InvalidTransition or TicketActionStatus.Conflict =>
-                TypedResults.Conflict(new { errors = result.Errors }),
-            _ => TypedResults.Problem()
-        };
 
     private static TicketActor CreateActor(ClaimsPrincipal user, Guid userId) =>
         new(userId, user.IsInRole(RoleNames.Agent), user.IsInRole(RoleNames.Admin));
@@ -201,7 +188,7 @@ public static class TicketEndpoints
     {
         if (user.GetUserId() is not { } userId)
         {
-            return TypedResults.Unauthorized();
+            return ApiErrors.Unauthorized();
         }
 
         var result = await ticketService.ListTicketsAsync(
@@ -227,11 +214,11 @@ public static class TicketEndpoints
     {
         if (user.GetUserId() is not { } userId)
         {
-            return TypedResults.Unauthorized();
+            return ApiErrors.Unauthorized();
         }
 
         var ticket = await ticketService.GetTicketAsync(id, CreateViewer(user, userId), cancellationToken);
-        return ticket is null ? TypedResults.NotFound() : TypedResults.Ok(ticket);
+        return ticket is null ? ApiErrors.NotFound() : TypedResults.Ok(ticket);
     }
 
     private static TicketViewer CreateViewer(ClaimsPrincipal user, Guid userId) =>
@@ -245,16 +232,13 @@ public static class TicketEndpoints
     {
         if (user.GetUserId() is not { } customerId)
         {
-            return TypedResults.Unauthorized();
+            return ApiErrors.Unauthorized();
         }
 
         var result = await ticketService.CreateTicketAsync(customerId, request, cancellationToken);
         if (!result.Succeeded)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["ticket"] = result.Errors.ToArray()
-            });
+            return ApiErrors.Validation(result.Errors, "ticket");
         }
 
         return TypedResults.Created(

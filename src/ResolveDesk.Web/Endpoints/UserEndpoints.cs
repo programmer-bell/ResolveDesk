@@ -47,16 +47,13 @@ public static class UserEndpoints
 
         if (errors.Count > 0)
         {
-            return TypedResults.ValidationProblem(errors);
+            return ApiErrors.Validation(errors);
         }
 
         var result = await agentManagement.CreateAgentAsync(request, cancellationToken);
         if (!result.Succeeded)
         {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["agent"] = result.Errors.ToArray()
-            });
+            return ApiErrors.Validation(result.Errors, "agent");
         }
 
         return TypedResults.Created(
@@ -72,13 +69,7 @@ public static class UserEndpoints
     {
         var result = await agentManagement.UpdateAgentAsync(id, request, cancellationToken);
 
-        return result.Status switch
-        {
-            AgentResultStatus.NotFound => TypedResults.NotFound(),
-            AgentResultStatus.ValidationFailed => TypedResults.ValidationProblem(
-                new Dictionary<string, string[]> { ["agent"] = result.Errors.ToArray() }),
-            _ => TypedResults.NoContent()
-        };
+        return ApiErrors.From(result) ?? TypedResults.NoContent();
     }
 
     public sealed record AgentResponse(Guid Id, string Email, string DisplayName, bool IsActive);

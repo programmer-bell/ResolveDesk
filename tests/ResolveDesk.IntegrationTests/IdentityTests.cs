@@ -84,6 +84,7 @@ public class IdentityTests
             services.GetRequiredService<UserManager<ApplicationUser>>(),
             configuration,
             TimeProvider.System,
+            services.GetRequiredService<Microsoft.AspNetCore.Hosting.IWebHostEnvironment>(),
             NullLogger<DatabaseSeeder>.Instance);
     }
 }

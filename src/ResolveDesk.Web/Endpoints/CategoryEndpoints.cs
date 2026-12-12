@@ -36,7 +36,7 @@ public static class CategoryEndpoints
         var result = await categoryManagement.CreateAsync(request, cancellationToken);
         if (!result.Succeeded)
         {
-            return Failure(result);
+            return ApiErrors.From(result)!;
         }
 
         return TypedResults.Created(
@@ -53,18 +53,8 @@ public static class CategoryEndpoints
         var result = await categoryManagement.UpdateAsync(id, request, cancellationToken);
         return result.Succeeded
             ? TypedResults.NoContent()
-            : Failure(result);
+            : ApiErrors.From(result)!;
     }
-
-    private static IResult Failure(CategoryResult result) =>
-        result.Status switch
-        {
-            CategoryResultStatus.NotFound => TypedResults.NotFound(),
-            _ => TypedResults.ValidationProblem(new Dictionary<string, string[]>
-            {
-                ["category"] = result.Errors.ToArray()
-            })
-        };
 
     private static void AdminPolicy(Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder policy)
     {

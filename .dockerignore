@@ -1,0 +1,12 @@
+.git
+.gitignore
+.env
+.env.*
+.agents
+opencode.json
+artifacts
+docs
+tests
+**/bin/
+**/obj/
+*.user
