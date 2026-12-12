@@ -127,7 +127,7 @@ Common endpoints:
 | `PUT /api/v1/tickets/{id}/priority` | Assignee or Admin |
 | `GET /api/v1/tickets/{id}/events` | Agent/Admin |
 | `GET, POST, PUT /api/v1/categories` | Read signed in; writes Admin |
-| `POST, PUT /api/v1/users` | Admin |
+| `GET by id, POST, PUT /api/v1/users` | Admin |
 | `GET /api/v1/dashboard/summary` | Agent/Admin |
 
 Errors are returned as `application/problem+json` (`ProblemDetails`) for validation failures, unauthorized/forbidden requests, not-found tickets, workflow conflicts, optimistic-concurrency conflicts, rate-limit rejections, and unexpected API errors. In Development, visit `/scalar` to try authenticated requests interactively.

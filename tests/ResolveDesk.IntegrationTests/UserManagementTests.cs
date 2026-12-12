@@ -37,6 +37,12 @@ public class UserManagementTests
             Assert.NotNull(agent);
             Assert.True(await userManager.IsInRoleAsync(agent, RoleNames.Agent));
             Assert.False(await userManager.IsInRoleAsync(agent, RoleNames.Customer));
+
+            var fetched = await client.GetFromJsonAsync<ResolveDesk.Application.Users.AgentSummary>(
+                $"{UsersPath}/{agent.Id}");
+            Assert.NotNull(fetched);
+            Assert.Equal(agent.Id, fetched.Id);
+            Assert.Equal(agentEmail, fetched.Email);
         }
         finally
         {

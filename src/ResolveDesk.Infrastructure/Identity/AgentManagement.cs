@@ -60,7 +60,7 @@ public sealed class AgentManagement(
     }
 
     public async Task<AgentResult> UpdateAgentAsync(
-        Guid agentId, UpdateAgentRequest request, CancellationToken cancellationToken)
+        Guid agentId, Guid actorId, UpdateAgentRequest request, CancellationToken cancellationToken)
     {
         var agent = await FindAgentAsync(agentId, cancellationToken);
         if (agent is null)
@@ -68,10 +68,10 @@ public sealed class AgentManagement(
             return AgentResult.NotFound();
         }
 
-        return await UpdateAsync(agent, request.DisplayName, request.IsActive, cancellationToken);
+        return await UpdateAsync(agent, actorId, request.DisplayName, request.IsActive, cancellationToken);
     }
 
-    public async Task<AgentResult> ToggleActiveAsync(Guid agentId, CancellationToken cancellationToken)
+    public async Task<AgentResult> ToggleActiveAsync(Guid agentId, Guid actorId, CancellationToken cancellationToken)
     {
         var agent = await FindAgentAsync(agentId, cancellationToken);
         if (agent is null)
@@ -79,11 +79,19 @@ public sealed class AgentManagement(
             return AgentResult.NotFound();
         }
 
-        return await UpdateAsync(agent, agent.DisplayName, !agent.IsActive, cancellationToken);
+        return await UpdateAsync(agent, actorId, agent.DisplayName, !agent.IsActive, cancellationToken);
+    }
+
+    public async Task<AgentSummary?> GetAgentAsync(Guid agentId, CancellationToken cancellationToken)
+    {
+        var agent = await FindAgentAsync(agentId, cancellationToken);
+        return agent is null
+            ? null
+            : new AgentSummary(agent.Id, agent.Email ?? string.Empty, agent.DisplayName, agent.IsActive, agent.CreatedAt);
     }
 
     private async Task<AgentResult> UpdateAsync(
-        ApplicationUser agent, string displayName, bool isActive, CancellationToken cancellationToken)
+        ApplicationUser agent, Guid actorId, string displayName, bool isActive, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(displayName) || displayName.Length > 100)
         {
@@ -108,7 +116,7 @@ public sealed class AgentManagement(
         if (wasActive && !isActive)
         {
             // Deactivating an agent returns unfinished work to the shared queue.
-            await ticketService.ReleaseAssigneeAsync(agent.Id, actorId: null, cancellationToken);
+            await ticketService.ReleaseAssigneeAsync(agent.Id, actorId, cancellationToken);
         }
 
         return AgentResult.Success(agent.Id);

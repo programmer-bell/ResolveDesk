@@ -72,8 +72,8 @@ Blazor pages and API endpoints call the same Application use cases, so a rule is
 | PUT /tickets/{id}/assignee | Admin |
 | POST /tickets/{id}/status | Per workflow table |
 | PUT /tickets/{id}/priority | Assignee, Admin |
-| GET /categories | Signed in |
-| POST, PUT /categories, /users | Admin |
+| GET /categories, GET /categories/{id} | Signed in |
+| POST /users, GET/PUT /users/{id} | Admin |
 | GET /dashboard/summary | Agent, Admin |
 | GET /health/live, /health/ready (no prefix) | Anyone |
 

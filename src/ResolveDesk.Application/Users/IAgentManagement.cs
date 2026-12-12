@@ -9,9 +9,11 @@ public interface IAgentManagement
 
     Task<AgentResult> CreateAgentAsync(CreateAgentRequest request, CancellationToken cancellationToken);
 
-    Task<AgentResult> UpdateAgentAsync(Guid agentId, UpdateAgentRequest request, CancellationToken cancellationToken);
+    Task<AgentResult> UpdateAgentAsync(Guid agentId, Guid actorId, UpdateAgentRequest request, CancellationToken cancellationToken);
 
-    Task<AgentResult> ToggleActiveAsync(Guid agentId, CancellationToken cancellationToken);
+    Task<AgentResult> ToggleActiveAsync(Guid agentId, Guid actorId, CancellationToken cancellationToken);
+
+    Task<AgentSummary?> GetAgentAsync(Guid agentId, CancellationToken cancellationToken);
 }
 
 public sealed record CreateAgentRequest(string Email, string Password, string DisplayName);

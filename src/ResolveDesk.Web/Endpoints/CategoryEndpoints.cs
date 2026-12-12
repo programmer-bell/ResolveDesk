@@ -17,6 +17,7 @@ public static class CategoryEndpoints
             });
 
         group.MapGet("", ListActive);
+        group.MapGet("/{id:guid}", GetById);
         group.MapPost("", Create).RequireAuthorization(AdminPolicy);
         group.MapPut("/{id:guid}", Update).RequireAuthorization(AdminPolicy);
 
@@ -27,6 +28,15 @@ public static class CategoryEndpoints
         ICategoryQueries queries,
         CancellationToken cancellationToken) =>
         TypedResults.Ok(await queries.ListActiveAsync(cancellationToken));
+
+    private static async Task<IResult> GetById(
+        Guid id,
+        ICategoryQueries queries,
+        CancellationToken cancellationToken)
+    {
+        var category = await queries.GetActiveByIdAsync(id, cancellationToken);
+        return category is null ? ApiErrors.NotFound() : TypedResults.Ok(category);
+    }
 
     private static async Task<IResult> Create(
         CreateCategoryRequest request,

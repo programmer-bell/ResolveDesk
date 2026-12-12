@@ -71,6 +71,7 @@ builder.Services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSch
     options.Events.OnChallenge = async context =>
     {
         context.HandleResponse();
+        context.Response.Headers.WWWAuthenticate = JwtBearerDefaults.AuthenticationScheme;
         await ApiErrors.Unauthorized().ExecuteAsync(context.HttpContext);
     };
     options.Events.OnForbidden = async context =>
@@ -121,6 +122,9 @@ builder.Services.AddRateLimiter(options =>
 
     options.OnRejected = async (context, cancellationToken) =>
     {
+        var configuration = context.HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var windowSeconds = configuration.GetValue("RateLimiting:AuthWindowSeconds", 60);
+        context.HttpContext.Response.Headers.RetryAfter = windowSeconds.ToString();
         await ApiErrors.TooManyRequests().ExecuteAsync(context.HttpContext);
     };
 });
@@ -194,9 +198,9 @@ app.MapPost("/logout", [RequireAntiforgeryToken] async (SignInManager<Applicatio
 
 // Used by the admin page's per-row buttons; the page itself is cookie-authenticated.
 app.MapPost("/admin/agents/{id:guid}/toggle", [RequireAntiforgeryToken] async (
-        Guid id, IAgentManagement agentManagement, CancellationToken cancellationToken) =>
+        Guid id, ClaimsPrincipal user, IAgentManagement agentManagement, CancellationToken cancellationToken) =>
     {
-        var result = await agentManagement.ToggleActiveAsync(id, cancellationToken);
+        var result = await agentManagement.ToggleActiveAsync(id, user.GetUserId()!.Value, cancellationToken);
         return result.Status == AgentResultStatus.NotFound
             ? Results.NotFound()
             : Results.LocalRedirect("/admin/agents");

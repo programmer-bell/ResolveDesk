@@ -38,6 +38,13 @@ public class CategoryManagementTests
             Assert.NotNull(active);
             Assert.Contains(active, category => category.Id == created.Id);
 
+            var byId = await client.GetFromJsonAsync<CategorySummary>($"{CategoriesPath}/{created.Id}");
+            Assert.NotNull(byId);
+            Assert.Equal(created.Id, byId.Id);
+            Assert.Equal(name, byId.Name);
+            Assert.Equal(HttpStatusCode.NotFound,
+                (await client.GetAsync($"{CategoriesPath}/{Guid.CreateVersion7()}")).StatusCode);
+
             var updateResponse = await client.PutAsJsonAsync(
                 $"{CategoriesPath}/{created.Id}",
                 new { name = newName, isActive = false });

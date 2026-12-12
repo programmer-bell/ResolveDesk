@@ -54,6 +54,7 @@ public class ApiErrorHandlingTests
         using var anonymous = factory.CreateClient();
         var unauthorized = await anonymous.GetAsync("/api/v1/tickets");
         Assert.Equal(HttpStatusCode.Unauthorized, unauthorized.StatusCode);
+        Assert.Equal("Bearer", unauthorized.Headers.WwwAuthenticate.ToString());
         Assert.Equal(StatusCodes.Status401Unauthorized, (await ReadProblemAsync(unauthorized)).Status);
 
         var email = TestIdentity.UniqueEmail();
@@ -144,6 +145,7 @@ public class ApiErrorHandlingTests
 
         var limited = await client.PostAsJsonAsync("/api/v1/auth/token", request);
         Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.Equal("60", limited.Headers.RetryAfter?.Delta?.TotalSeconds.ToString());
         Assert.Equal(StatusCodes.Status429TooManyRequests, (await ReadProblemAsync(limited)).Status);
     }
 
