@@ -40,6 +40,11 @@ public static class TicketEndpoints
         group.MapGet("/{id:guid}/comments", GetComments);
         group.MapPost("/{id:guid}/comments", AddPublicComment);
         group.MapPost("/{id:guid}/status", ChangeStatus);
+        group.MapPut("/{id:guid}/priority", ChangePriority).RequireAuthorization(policy =>
+        {
+            policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
+            policy.RequireRole(RoleNames.Agent, RoleNames.Admin);
+        });
         group.MapGet("/{id:guid}/events", GetEvents).RequireAuthorization(policy =>
         {
             policy.AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme);
@@ -63,6 +68,23 @@ public static class TicketEndpoints
 
         var result = await ticketService.ChangeStatusAsync(
             id, request.Status, CreateActor(user, userId), cancellationToken);
+        return ActionFailure(result) ?? TypedResults.NoContent();
+    }
+
+    private static async Task<IResult> ChangePriority(
+        Guid id,
+        ChangePriorityRequest request,
+        ClaimsPrincipal user,
+        ITicketService ticketService,
+        CancellationToken cancellationToken)
+    {
+        if (user.GetUserId() is not { } userId)
+        {
+            return TypedResults.Unauthorized();
+        }
+
+        var result = await ticketService.ChangePriorityAsync(
+            id, request.Priority, CreateActor(user, userId), cancellationToken);
         return ActionFailure(result) ?? TypedResults.NoContent();
     }
 
@@ -255,6 +277,8 @@ public static class TicketEndpoints
     public sealed record AssignTicketRequest(Guid AssigneeId);
 
     public sealed record ChangeStatusRequest(TicketStatus Status);
+
+    public sealed record ChangePriorityRequest(Priority Priority);
 
     public sealed record AddCommentRequest(string? Body, bool IsInternal = false);
 }

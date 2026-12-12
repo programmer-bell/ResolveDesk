@@ -91,9 +91,63 @@ public sealed class Ticket
             Status = TicketStatus.New,
             CreatedAt = now,
             UpdatedAt = now,
-            FirstResponseDueAt = now.AddMinutes(normalPolicy.FirstResponseMinutes),
-            ResolutionDueAt = now.AddMinutes(normalPolicy.ResolutionMinutes),
+            FirstResponseDueAt = SlaDeadlines.FirstResponse(now, normalPolicy.FirstResponseMinutes, 0),
+            ResolutionDueAt = SlaDeadlines.Resolution(now, normalPolicy.ResolutionMinutes, 0),
             PausedSeconds = 0
         };
     }
+
+    /// <summary>Starts the pause clock. Calling it twice does not extend the pause.</summary>
+    public void Pause(DateTimeOffset now) => PausedAt ??= now;
+
+    /// <summary>
+    /// Ends the pause. The time spent waiting is added to the accumulated paused time and
+    /// both deadlines move forward by the same amount, so no SLA time is lost or gained.
+    /// </summary>
+    public void Resume(DateTimeOffset now)
+    {
+        var elapsed = ClosePause(now);
+        FirstResponseDueAt += elapsed;
+        ResolutionDueAt += elapsed;
+    }
+
+    /// <summary>
+    /// Changes urgency and recalculates both deadlines from creation time with the new
+    /// policy. A pause that is still running is counted up to <paramref name="now"/> but
+    /// keeps running afterwards (its start moves to now so it is not counted twice).
+    /// </summary>
+    public void ChangePriority(Priority priority, SlaPolicy policy, DateTimeOffset now)
+    {
+        if (PausedAt is { } pausedAt)
+        {
+            PausedSeconds += WholeSeconds(pausedAt, now);
+            PausedAt = now;
+        }
+
+        Priority = priority;
+        RecalculateDeadlines(policy);
+    }
+
+    /// <summary>Recomputes deadlines after the SLA policy or accumulated pause changes.</summary>
+    public void RecalculateDeadlines(SlaPolicy policy)
+    {
+        FirstResponseDueAt = SlaDeadlines.FirstResponse(CreatedAt, policy.FirstResponseMinutes, PausedSeconds);
+        ResolutionDueAt = SlaDeadlines.Resolution(CreatedAt, policy.ResolutionMinutes, PausedSeconds);
+    }
+
+    private TimeSpan ClosePause(DateTimeOffset now)
+    {
+        if (PausedAt is not { } pausedAt)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var elapsed = TimeSpan.FromSeconds(WholeSeconds(pausedAt, now));
+        PausedSeconds += (long)elapsed.TotalSeconds;
+        PausedAt = null;
+        return elapsed;
+    }
+
+    private static long WholeSeconds(DateTimeOffset from, DateTimeOffset to) =>
+        Math.Max(0L, (long)(to - from).TotalSeconds);
 }

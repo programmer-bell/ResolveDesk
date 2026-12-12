@@ -144,6 +144,24 @@ app.MapPost("/tickets/{id:guid}/status", [RequireAntiforgeryToken] async (
     })
     .RequireAuthorization();
 
+// Cookie-authenticated priority change from the ticket detail page.
+app.MapPost("/tickets/{id:guid}/priority", [RequireAntiforgeryToken] async (
+        Guid id, Priority priority, ClaimsPrincipal user, ITicketService ticketService,
+        CancellationToken cancellationToken) =>
+    {
+        var actor = CreateTicketActor(user);
+        if (actor is null)
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await ticketService.ChangePriorityAsync(id, priority, actor, cancellationToken);
+        return result.Succeeded
+            ? Results.LocalRedirect($"/tickets/{id}")
+            : Results.LocalRedirect(ErrorUrl(id, result));
+    })
+    .RequireAuthorization(policy => policy.RequireRole(RoleNames.Agent, RoleNames.Admin));
+
 // Used by the admin categories page; the page itself is cookie-authenticated.
 app.MapPost("/admin/categories/{id:guid}/toggle", [RequireAntiforgeryToken] async (
         Guid id, ICategoryManagement categoryManagement, CancellationToken cancellationToken) =>

@@ -61,6 +61,12 @@ public interface ITicketService
         TicketActor actor,
         CancellationToken cancellationToken);
 
+    Task<TicketActionResult> ChangePriorityAsync(
+        Guid ticketId,
+        Priority priority,
+        TicketActor actor,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<TicketEventDto>?> GetEventsAsync(
         Guid ticketId,
         TicketViewer viewer,

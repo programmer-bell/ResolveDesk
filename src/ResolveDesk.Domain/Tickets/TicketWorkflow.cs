@@ -34,6 +34,10 @@ public static class TicketWorkflow
             _ => false
         };
 
+    /// <summary>Only the assignee or an admin may change urgency. Closed is final.</summary>
+    public static bool CanChangePriority(Ticket ticket, TicketActor actor) =>
+        ticket.Status != TicketStatus.Closed && CanActAsAssignee(ticket, actor);
+
     public static bool CanActAsAssignee(Ticket ticket, TicketActor actor) =>
         actor.IsAdmin || (ticket.AssigneeId is { } assigneeId && assigneeId == actor.UserId);
 
