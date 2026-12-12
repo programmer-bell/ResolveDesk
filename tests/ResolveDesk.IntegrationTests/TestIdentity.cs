@@ -17,6 +17,8 @@ internal static class TestIdentity
 
     public static async Task EnsureRolesAsync(WebApplicationFactory<Program> factory)
     {
+        await TestDatabase.EnsureMigratedAsync(factory);
+
         await using var scope = factory.Services.CreateAsyncScope();
         var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
 
@@ -84,12 +86,15 @@ internal static class TestIdentity
 
     public static async Task DeleteUserAsync(WebApplicationFactory<Program> factory, string email)
     {
+        await TestDatabase.EnsureMigratedAsync(factory);
+
         await using var scope = factory.Services.CreateAsyncScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await userManager.FindByEmailAsync(email);
         if (user is not null)
         {
-            await userManager.DeleteAsync(user);
+            var result = await userManager.DeleteAsync(user);
+            Assert.True(result.Succeeded, string.Join(", ", result.Errors.Select(error => error.Description)));
         }
     }
 }

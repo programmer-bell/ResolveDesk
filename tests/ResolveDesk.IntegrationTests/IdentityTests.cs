@@ -22,30 +22,35 @@ public class IdentityTests
     public async Task Seeding_creates_roles_and_an_admin_and_is_idempotent()
     {
         using var factory = new WebApplicationFactory<Program>();
-        await using var scope = factory.Services.CreateAsyncScope();
-        var seeder = CreateSeeder(scope.ServiceProvider);
 
-        await seeder.SeedAsync(CancellationToken.None);
-        await seeder.SeedAsync(CancellationToken.None);
-
-        var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
-        foreach (var roleName in new[] { RoleNames.Customer, RoleNames.Agent, RoleNames.Admin })
+        try
         {
-            Assert.True(await roleManager.RoleExistsAsync(roleName));
+            await using var scope = factory.Services.CreateAsyncScope();
+            var seeder = CreateSeeder(scope.ServiceProvider);
+
+            await seeder.SeedAsync(CancellationToken.None);
+            await seeder.SeedAsync(CancellationToken.None);
+
+            var roleManager = scope.ServiceProvider.GetRequiredService<RoleManager<IdentityRole<Guid>>>();
+            foreach (var roleName in new[] { RoleNames.Customer, RoleNames.Agent, RoleNames.Admin })
+            {
+                Assert.True(await roleManager.RoleExistsAsync(roleName));
+            }
+
+            var contextFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ResolveDeskDbContext>>();
+            await using var context = await contextFactory.CreateDbContextAsync();
+
+            Assert.Equal(1, await context.Users.CountAsync(user => user.Email == SeedTestEmail));
+
+            var admin = await context.Users.SingleAsync(user => user.Email == SeedTestEmail);
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            Assert.True(await userManager.IsInRoleAsync(admin, RoleNames.Admin));
         }
-
-        var contextFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ResolveDeskDbContext>>();
-        await using var context = await contextFactory.CreateDbContextAsync();
-
-        Assert.Equal(1, await context.Users.CountAsync(user => user.Email == SeedTestEmail));
-
-        var admin = await context.Users.SingleAsync(user => user.Email == SeedTestEmail);
-        var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-        Assert.True(await userManager.IsInRoleAsync(admin, RoleNames.Admin));
-
-        // Keep the shared development database clean (user_roles rows cascade).
-        context.Users.Remove(admin);
-        await context.SaveChangesAsync();
+        finally
+        {
+            // Never leave the known-password seeded admin behind, even on failure.
+            await TestIdentity.DeleteUserAsync(factory, SeedTestEmail);
+        }
     }
 
     [Fact]

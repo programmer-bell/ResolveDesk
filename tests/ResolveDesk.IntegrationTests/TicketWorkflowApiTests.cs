@@ -99,6 +99,62 @@ public class TicketWorkflowApiTests
     }
 
     [Fact]
+    public async Task Parallel_claims_produce_exactly_one_winner()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        var customerEmail = TestIdentity.UniqueEmail();
+        var agentEmail = TestIdentity.UniqueEmail();
+        var otherAgentEmail = TestIdentity.UniqueEmail();
+        var customerId = await TestIdentity.CreateUserAndGetIdAsync(
+            factory, customerEmail, roles: [RoleNames.Customer]);
+        var agentId = await TestIdentity.CreateUserAndGetIdAsync(
+            factory, agentEmail, roles: [RoleNames.Agent]);
+        var otherAgentId = await TestIdentity.CreateUserAndGetIdAsync(
+            factory, otherAgentEmail, roles: [RoleNames.Agent]);
+
+        try
+        {
+            var ticket = await CreateTicketAsync(factory, customerEmail);
+            using var firstClient = factory.CreateClient();
+            using var secondClient = factory.CreateClient();
+            await TestApi.AuthenticateAsync(firstClient, agentEmail);
+            await TestApi.AuthenticateAsync(secondClient, otherAgentEmail);
+
+            var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task<HttpResponseMessage> ClaimAsync(HttpClient client)
+            {
+                await start.Task;
+                return await client.PostAsync($"/api/v1/tickets/{ticket.Id}/claim", null);
+            }
+
+            var claims = Task.WhenAll(ClaimAsync(firstClient), ClaimAsync(secondClient));
+            start.SetResult();
+            var results = await claims;
+
+            Assert.Equal(1, results.Count(result => result.StatusCode == HttpStatusCode.NoContent));
+            Assert.Equal(1, results.Count(result => result.StatusCode == HttpStatusCode.Conflict));
+
+            var stored = await TestTickets.FindAsync(factory, ticket.Id);
+            Assert.NotNull(stored);
+            Assert.Contains(stored.AssigneeId, new Guid?[] { agentId, otherAgentId });
+            Assert.Equal(TicketStatus.Assigned, stored.Status);
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            var contextFactory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<ResolveDeskDbContext>>();
+            await using var context = await contextFactory.CreateDbContextAsync();
+            Assert.Equal(1, await context.TicketEvents.CountAsync(ticketEvent =>
+                ticketEvent.TicketId == ticket.Id && ticketEvent.Type == TicketEventType.Claimed));
+        }
+        finally
+        {
+            await TestTickets.DeleteForCustomerAsync(factory, customerId);
+            await TestIdentity.DeleteUserAsync(factory, customerEmail);
+            await TestIdentity.DeleteUserAsync(factory, agentEmail);
+            await TestIdentity.DeleteUserAsync(factory, otherAgentEmail);
+        }
+    }
+
+    [Fact]
     public async Task Concurrent_updates_raise_a_concurrency_conflict()
     {
         using var factory = new WebApplicationFactory<Program>();

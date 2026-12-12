@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using ResolveDesk.Application.Categories;
 using ResolveDesk.Application.Tickets;
@@ -203,7 +204,7 @@ app.MapPost("/admin/agents/{id:guid}/toggle", [RequireAntiforgeryToken] async (
     .RequireAuthorization(policy => policy.RequireRole(RoleNames.Admin));
 
 app.MapPost("/tickets/{id:guid}/status", [RequireAntiforgeryToken] async (
-        Guid id, TicketStatus status, ClaimsPrincipal user, ITicketService ticketService,
+        Guid id, [FromForm] TicketStatus status, ClaimsPrincipal user, ITicketService ticketService,
         CancellationToken cancellationToken) =>
     {
         var actor = CreateTicketActor(user);
@@ -221,7 +222,7 @@ app.MapPost("/tickets/{id:guid}/status", [RequireAntiforgeryToken] async (
 
 // Cookie-authenticated priority change from the ticket detail page.
 app.MapPost("/tickets/{id:guid}/priority", [RequireAntiforgeryToken] async (
-        Guid id, Priority priority, ClaimsPrincipal user, ITicketService ticketService,
+        Guid id, [FromForm] Priority priority, ClaimsPrincipal user, ITicketService ticketService,
         CancellationToken cancellationToken) =>
     {
         var actor = CreateTicketActor(user);
@@ -266,7 +267,7 @@ app.MapPost("/tickets/{id:guid}/claim", [RequireAntiforgeryToken] async (
     .RequireAuthorization(policy => policy.RequireRole(RoleNames.Agent, RoleNames.Admin));
 
 app.MapPost("/tickets/{id:guid}/assign", [RequireAntiforgeryToken] async (
-        Guid id, Guid assigneeId, ClaimsPrincipal user, ITicketService ticketService,
+        Guid id, [FromForm] Guid assigneeId, ClaimsPrincipal user, ITicketService ticketService,
         CancellationToken cancellationToken) =>
     {
         var actor = CreateTicketActor(user);

@@ -57,6 +57,8 @@ internal static class TestTickets
 
     public static async Task<Guid> GetUserIdAsync(WebApplicationFactory<Program> factory, string email)
     {
+        await TestDatabase.EnsureMigratedAsync(factory);
+
         await using var scope = factory.Services.CreateAsyncScope();
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = await userManager.FindByEmailAsync(email);

@@ -28,7 +28,7 @@ priority smallint PK, first_response_minutes int > 0, resolution_minutes int > 0
 | status | smallint | no | |
 | created_at, updated_at | timestamptz | no | |
 | first_response_due_at, resolution_due_at | timestamptz | no | |
-| first_responded_at, paused_at, resolved_at, closed_at | timestamptz | yes | paused_at set while waiting or resolved |
+| first_responded_at, paused_at, resolved_at, closed_at | timestamptz | yes | paused_at set while waiting, resolved, or closed |
 | paused_seconds | bigint | no | default 0 |
 | response_breached_at, resolution_breached_at | timestamptz | yes | set once |
 

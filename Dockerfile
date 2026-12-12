@@ -5,7 +5,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
-COPY Directory.Build.props Directory.Packages.props ResolveDesk.slnx ./
+COPY Directory.Build.props Directory.Packages.props ResolveDesk.slnx global.json ./
 COPY src/ResolveDesk.Domain/ResolveDesk.Domain.csproj src/ResolveDesk.Domain/
 COPY src/ResolveDesk.Application/ResolveDesk.Application.csproj src/ResolveDesk.Application/
 COPY src/ResolveDesk.Infrastructure/ResolveDesk.Infrastructure.csproj src/ResolveDesk.Infrastructure/

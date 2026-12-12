@@ -67,9 +67,9 @@ docker compose --profile test run --rm tests
 - **Unit tests** cover pure Domain rules: ticket validation, status workflow, and SLA deadline/pause calculations.
 - **Integration tests** run the real application against real PostgreSQL and Redis. They cover authentication, permissions, ticket workflow, comments, internal-note privacy, SLA jobs, dashboard counts, Redis caching, demo seeding, error responses, and OpenAPI availability.
 
-Integration tests share one database, so xUnit parallelization is disabled for that project. This makes aggregate assertions deterministic at the cost of a longer suite.
+Compose gives tests their own PostgreSQL and Redis services (`db-test`/`redis-test`), separate from the development data services. Integration test classes still share that test database, so xUnit parallelization is disabled for deterministic aggregate assertions.
 
-GitHub Actions runs the same solution build and tests on pushes and pull requests, then builds the production Docker image.
+GitHub Actions runs the solution tests against service containers on pushes and pull requests, builds the production Docker image, and smoke-tests it.
 
 ## Migrations
 
@@ -184,7 +184,7 @@ Important runtime patterns:
 
 ### Real-database integration tests
 
-**Problem:** in-memory database substitutes can behave differently from PostgreSQL. **Decision:** run integration tests against the real Compose PostgreSQL and Redis services. **Trade-off:** slower tests and shared state to clean up. The benefit is that EF translations, permissions, indexes, migrations, and cache behavior are verified against the actual stack.
+**Problem:** in-memory database substitutes can behave differently from PostgreSQL. **Decision:** run integration tests against real PostgreSQL and Redis in dedicated test services. **Trade-off:** slower, serialized tests. The benefit is that EF translations, permissions, indexes, migrations, and cache behavior are verified against the actual stack without touching development data.
 
 ## Layout
 

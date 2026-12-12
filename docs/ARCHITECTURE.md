@@ -79,7 +79,7 @@ Blazor pages and API endpoints call the same Application use cases, so a rule is
 
 - API uses JWT bearer tokens; the UI uses cookies.
 - Errors use ProblemDetails: 400 validation, 401, 403, 404, 409 conflict or invalid transition, 429.
-- Changes to a ticket send the `version` last read.
+- Ticket mutations are loaded and validated on the server, then saved with the PostgreSQL `xmin` concurrency check; a conflict returns 409 and the client should reload.
 - Rate limit the auth endpoints and enable Identity lockout.
 - OpenAPI document with a Scalar reference page in Development.
 
