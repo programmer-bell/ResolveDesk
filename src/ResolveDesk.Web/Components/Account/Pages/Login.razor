@@ -21,7 +21,7 @@
 
     <div>
         <label for="Input.Email">Email</label>
-        <InputText @bind-Value="Input.Email" id="Input.Email" autocomplete="username" />
+        <InputText type="email" @bind-Value="Input.Email" id="Input.Email" autocomplete="username" />
         <ValidationMessage For="() => Input.Email" class="validation-message" />
     </div>
 
@@ -41,7 +41,7 @@
     <button type="submit">Log in</button>
 
     <p>
-        <a href="/register">Register as a new user</a>
+        <a href="@($"/register?returnUrl={Uri.EscapeDataString(ReturnUrl ?? "/")}")">Register as a new user</a>
     </p>
 </EditForm>
 

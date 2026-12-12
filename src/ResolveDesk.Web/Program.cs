@@ -142,11 +142,9 @@ else
 
 // API exceptions become ProblemDetails; UI exceptions keep their friendly pages.
 app.UseExceptionHandler();
-// The UI wants a friendly not-found page. API errors keep their own status code:
-// re-executing a PUT as a GET would turn a 404 into 405.
-app.UseWhen(
-    context => !context.Request.Path.StartsWithSegments("/api"),
-    branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
+// The UI wants a friendly not-found page. API endpoints return ProblemDetails bodies,
+// which status-code pages leave alone; the /api fallback below handles unmatched routes.
+app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseForwardedHeaders();
 app.UseHttpsRedirection();
 app.UseAntiforgery();

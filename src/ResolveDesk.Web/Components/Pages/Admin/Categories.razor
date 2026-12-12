@@ -14,10 +14,10 @@
 <table>
     <thead>
         <tr>
-            <th>Name</th>
-            <th>Status</th>
-            <th>Created</th>
-            <th></th>
+            <th scope="col">Name</th>
+            <th scope="col">Status</th>
+            <th scope="col">Created</th>
+            <th scope="col" aria-label="Actions"></th>
         </tr>
     </thead>
     <tbody>
@@ -30,7 +30,7 @@
                 <td>
                     <form action="/admin/categories/@category.Id/toggle" method="post">
                         <AntiforgeryToken />
-                        <button type="submit">@(category.IsActive ? "Deactivate" : "Activate")</button>
+                        <button type="submit" aria-label="@($"{(category.IsActive ? "Deactivate" : "Activate")} {category.Name}")">@(category.IsActive ? "Deactivate" : "Activate")</button>
                     </form>
                 </td>
             </tr>

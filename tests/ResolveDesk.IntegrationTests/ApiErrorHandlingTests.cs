@@ -112,6 +112,22 @@ public class ApiErrorHandlingTests
     }
 
     [Fact]
+    public async Task Unknown_ui_route_renders_the_not_found_page_with_a_404_status()
+    {
+        using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false
+        });
+
+        var response = await client.GetAsync("/no-such-page");
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Contains("Sorry, the content you are looking for does not exist.",
+            await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task Rate_limited_requests_are_problem_details_too()
     {
         using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>

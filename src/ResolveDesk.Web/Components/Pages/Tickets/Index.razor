@@ -89,14 +89,14 @@
         <table>
             <thead>
                 <tr>
-                    <th>Number</th>
-                    <th>Title</th>
-                    <th>Status</th>
-                    <th>Priority</th>
-                    <th>Category</th>
-                    <th>Customer</th>
-                    <th>Assignee</th>
-                    <th>Created</th>
+                    <th scope="col">Number</th>
+                    <th scope="col">Title</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Priority</th>
+                    <th scope="col">Category</th>
+                    <th scope="col">Customer</th>
+                    <th scope="col">Assignee</th>
+                    <th scope="col">Created</th>
                 </tr>
             </thead>
             <tbody>
@@ -118,7 +118,7 @@
 
         @if (result.TotalPages > 1)
         {
-            <nav>
+            <nav aria-label="Pagination">
                 @if (result.Page > 1)
                 {
                     <a href="@PageUrl(result.Page - 1)">Previous</a>

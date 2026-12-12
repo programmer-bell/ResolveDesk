@@ -14,10 +14,10 @@
 <table>
     <thead>
         <tr>
-            <th>Name</th>
-            <th>Email</th>
-            <th>Status</th>
-            <th></th>
+            <th scope="col">Name</th>
+            <th scope="col">Email</th>
+            <th scope="col">Status</th>
+            <th scope="col" aria-label="Actions"></th>
         </tr>
     </thead>
     <tbody>
@@ -30,7 +30,7 @@
                 <td>
                     <form action="/admin/agents/@agent.Id/toggle" method="post">
                         <AntiforgeryToken />
-                        <button type="submit">@(agent.IsActive ? "Deactivate" : "Activate")</button>
+                        <button type="submit" aria-label="@($"{(agent.IsActive ? "Deactivate" : "Activate")} {agent.DisplayName}")">@(agent.IsActive ? "Deactivate" : "Activate")</button>
                     </form>
                 </td>
             </tr>
@@ -55,19 +55,19 @@
 
     <div>
         <label for="NewAgent.DisplayName">Display name</label>
-        <InputText @bind-Value="NewAgent.DisplayName" id="NewAgent.DisplayName" />
+        <InputText @bind-Value="NewAgent.DisplayName" id="NewAgent.DisplayName" autocomplete="name" />
         <ValidationMessage For="() => NewAgent.DisplayName" class="validation-message" />
     </div>
 
     <div>
         <label for="NewAgent.Email">Email</label>
-        <InputText @bind-Value="NewAgent.Email" id="NewAgent.Email" />
+        <InputText type="email" @bind-Value="NewAgent.Email" id="NewAgent.Email" autocomplete="email" />
         <ValidationMessage For="() => NewAgent.Email" class="validation-message" />
     </div>
 
     <div>
         <label for="NewAgent.Password">Password</label>
-        <InputText type="password" @bind-Value="NewAgent.Password" id="NewAgent.Password" />
+        <InputText type="password" @bind-Value="NewAgent.Password" id="NewAgent.Password" autocomplete="new-password" />
         <ValidationMessage For="() => NewAgent.Password" class="validation-message" />
     </div>
 
