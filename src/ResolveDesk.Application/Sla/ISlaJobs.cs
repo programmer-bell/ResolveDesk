@@ -8,4 +8,7 @@ public interface ISlaJobs
 {
     /// <summary>Flags overdue response and resolution clocks. Returns the number of tickets changed.</summary>
     Task<int> FlagBreachesAsync(CancellationToken cancellationToken);
+
+    /// <summary>Closes resolutions left untouched for 72 hours. Returns the number of tickets closed.</summary>
+    Task<int> AutoCloseResolvedAsync(CancellationToken cancellationToken);
 }

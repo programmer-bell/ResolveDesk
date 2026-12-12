@@ -68,6 +68,56 @@ public sealed class SlaJobs(
         }
     }
 
+    public async Task<int> AutoCloseResolvedAsync(CancellationToken cancellationToken)
+    {
+        await using var context = await contextFactory.CreateDbContextAsync(cancellationToken);
+        var now = timeProvider.GetUtcNow();
+        var cutoff = now - TicketWorkflow.ReopenWindow;
+
+        var tickets = await context.Tickets
+            .Where(ticket => ticket.Status == TicketStatus.Resolved && ticket.ResolvedAt <= cutoff)
+            .ToListAsync(cancellationToken);
+
+        var changed = 0;
+        foreach (var ticket in tickets)
+        {
+            // The domain rule stays the single source of truth for who may close and when.
+            if (!TicketWorkflow.IsAllowed(ticket, TicketTransition.Close, TicketActor.System, now))
+            {
+                continue;
+            }
+
+            ticket.Status = TicketStatus.Closed;
+            ticket.ClosedAt = now;
+            ticket.Pause(now);
+            context.TicketEvents.Add(NewEvent(
+                ticket.Id,
+                TicketEventType.StatusChanged,
+                now,
+                nameof(TicketStatus.Resolved),
+                nameof(TicketStatus.Closed)));
+            changed++;
+        }
+
+        if (changed == 0)
+        {
+            return 0;
+        }
+
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+            logger.LogInformation("Auto-closed {Count} resolved tickets at {Now:O}.", changed, now);
+            return changed;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A customer may have just changed the same ticket. Leave it for the next run.
+            logger.LogDebug("Auto-close lost a concurrent update; the next run will retry.");
+            return 0;
+        }
+    }
+
     private static bool NeedsResponseBreach(Ticket ticket, DateTimeOffset now) =>
         ticket.ResponseBreachedAt is null
         && ticket.FirstRespondedAt is null
@@ -81,13 +131,20 @@ public sealed class SlaJobs(
         && ticket.Status is not (TicketStatus.Resolved or TicketStatus.Closed)
         && ticket.ResolutionDueAt < now;
 
-    private static TicketEvent NewEvent(Guid ticketId, TicketEventType type, DateTimeOffset now) =>
+    private static TicketEvent NewEvent(
+        Guid ticketId,
+        TicketEventType type,
+        DateTimeOffset now,
+        string? oldValue = null,
+        string? newValue = null) =>
         new()
         {
             Id = Guid.CreateVersion7(),
             TicketId = ticketId,
             ActorId = null,
             Type = type,
+            OldValue = oldValue,
+            NewValue = newValue,
             CreatedAt = now
         };
 }

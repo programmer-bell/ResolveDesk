@@ -25,10 +25,11 @@ public sealed class SlaBackgroundService(
 
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            using var scope = scopeFactory.CreateScope();
+            var jobs = scope.ServiceProvider.GetRequiredService<ISlaJobs>();
+
             try
             {
-                using var scope = scopeFactory.CreateScope();
-                var jobs = scope.ServiceProvider.GetRequiredService<ISlaJobs>();
                 await jobs.FlagBreachesAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -37,8 +38,21 @@ public sealed class SlaBackgroundService(
             }
             catch (Exception exception)
             {
-                // A failed tick must never kill the service. The next tick retries safely.
+                // A failed job must not stop the other one or kill the service.
                 logger.LogError(exception, "The SLA breach job failed. It will retry on the next tick.");
+            }
+
+            try
+            {
+                await jobs.AutoCloseResolvedAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                break;
+            }
+            catch (Exception exception)
+            {
+                logger.LogError(exception, "The SLA auto-close job failed. It will retry on the next tick.");
             }
         }
     }
